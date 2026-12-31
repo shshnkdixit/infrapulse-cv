@@ -4,7 +4,19 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { LocateFixed, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CATEGORIES, CATEGORY_LABELS, SEVERITY_LABELS, STATUS_META, type Category, type ReportStatus, type Severity } from '@/lib/domain'
+import {
+  CATEGORIES,
+  type Category,
+  type ReportStatus,
+  type Severity,
+} from '@/lib/domain'
+import {
+  categoryLabel,
+  dictionary,
+  severityLabel,
+  statusLabel,
+  type Locale,
+} from '@/lib/i18n'
 
 type Hazard = {
   complaint_id: string
@@ -21,26 +33,29 @@ type Hazard = {
   distance_m: number
 }
 
-const RADIUS_OPTIONS = [
-  { label: '500 m', value: 500 },
-  { label: '2 km', value: 2000 },
-  { label: '5 km', value: 5000 },
-]
+const RADIUS_VALUES = [500, 2000, 5000]
 
-function formatDistance(meters: number) {
-  return meters < 1000 ? `${Math.round(meters)} m away` : `${(meters / 1000).toFixed(1)} km away`
-}
-
-export function NearbyHazards() {
+export function NearbyHazards({ locale = 'en' }: { locale?: Locale }) {
+  const copy = dictionary(locale).app.nearby
+  const radiusLabels: Record<number, string> = {
+    500: copy.km500,
+    2000: copy.km2,
+    5000: copy.km5,
+  }
   const [hazards, setHazards] = useState<Hazard[] | null>(null)
   const [radius, setRadius] = useState(2000)
   const [category, setCategory] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const formatDistance = (meters: number) =>
+    meters < 1000
+      ? copy.awayM.replace('{distance}', String(Math.round(meters)))
+      : copy.awayKm.replace('{distance}', (meters / 1000).toFixed(1))
+
   const lookup = (nextRadius = radius, nextCategory = category) => {
     if (!('geolocation' in navigator)) {
-      setError('This browser does not support location access. You can still browse hazards on the map.')
+      setError(copy.geoUnsupported)
       return
     }
     setLoading(true)
@@ -59,14 +74,14 @@ export function NearbyHazards() {
           if (!response.ok) throw new Error(data.error ?? 'lookup failed')
           setHazards(data.hazards as Hazard[])
         } catch {
-          setError('Could not load nearby hazards right now. Try again in a moment.')
+          setError(copy.loadError)
         } finally {
           setLoading(false)
         }
       },
       () => {
         setLoading(false)
-        setError('Location permission was not granted. Allow location access to see hazards near you.')
+        setError(copy.geoDenied)
       },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
     )
@@ -81,15 +96,14 @@ export function NearbyHazards() {
         <div className="max-w-xl">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <TriangleAlert className="size-4 text-warning" aria-hidden="true" />
-            Hazards near you
+            {copy.title}
           </h2>
-          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            Share your location to list verified road hazards around you with their severity and repair status. Location is
-            only used for this lookup and is never stored.
-          </p>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{copy.description}</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="sr-only" htmlFor="hazard-radius">Radius</label>
+          <label className="sr-only" htmlFor="hazard-radius">
+            {copy.radius}
+          </label>
           <select
             id="hazard-radius"
             className={selectClass}
@@ -100,11 +114,15 @@ export function NearbyHazards() {
               if (hazards) lookup(value, category)
             }}
           >
-            {RADIUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
+            {RADIUS_VALUES.map((value) => (
+              <option key={value} value={value}>
+                {radiusLabels[value]}
+              </option>
             ))}
           </select>
-          <label className="sr-only" htmlFor="hazard-category">Category</label>
+          <label className="sr-only" htmlFor="hazard-category">
+            {copy.category}
+          </label>
           <select
             id="hazard-category"
             className={selectClass}
@@ -114,14 +132,20 @@ export function NearbyHazards() {
               if (hazards) lookup(radius, event.target.value)
             }}
           >
-            <option value="">All categories</option>
+            <option value="">{copy.allCategories}</option>
             {CATEGORIES.map((value) => (
-              <option key={value} value={value}>{CATEGORY_LABELS[value]}</option>
+              <option key={value} value={value}>
+                {categoryLabel(locale, value)}
+              </option>
             ))}
           </select>
           <Button onClick={() => lookup()} disabled={loading} className="h-10 rounded-lg text-sm">
-            {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <LocateFixed className="size-4" aria-hidden="true" />}
-            {loading ? 'Locating…' : 'Find nearby hazards'}
+            {loading ? (
+              <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <LocateFixed className="size-4" aria-hidden="true" />
+            )}
+            {loading ? copy.locating : copy.find}
           </Button>
         </div>
       </div>
@@ -129,7 +153,7 @@ export function NearbyHazards() {
       <div aria-live="polite" className="mt-4">
         {error && <p className="text-sm text-critical">{error}</p>}
         {hazards && hazards.length === 0 && !error && (
-          <p className="text-sm text-muted-foreground">No public hazards were reported inside this radius.</p>
+          <p className="text-sm text-muted-foreground">{copy.none}</p>
         )}
         {hazards && hazards.length > 0 && (
           <ul className="divide-y divide-border text-sm">
@@ -137,7 +161,7 @@ export function NearbyHazards() {
               <li key={hazard.complaint_id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <div className="min-w-0">
                   <p className="font-medium text-foreground">
-                    {CATEGORY_LABELS[hazard.category]} · {SEVERITY_LABELS[hazard.severity]}
+                    {categoryLabel(locale, hazard.category)} · {severityLabel(locale, hazard.severity)}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {formatDistance(hazard.distance_m)}
@@ -146,7 +170,7 @@ export function NearbyHazards() {
                   </p>
                 </div>
                 <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                  {STATUS_META[hazard.status]?.label ?? hazard.status}
+                  {statusLabel(locale, hazard.status)}
                 </span>
               </li>
             ))}
@@ -155,7 +179,10 @@ export function NearbyHazards() {
       </div>
 
       <p className="mt-3 text-xs text-muted-foreground">
-        Showing public complaints only. <Link href="/map" className="font-medium text-brand hover:underline">Open the full map</Link>
+        {copy.onlyPublic}{' '}
+        <Link href="/map" className="font-medium text-brand hover:underline">
+          {copy.openMap}
+        </Link>
       </p>
     </section>
   )

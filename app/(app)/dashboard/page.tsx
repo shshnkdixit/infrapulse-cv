@@ -1,14 +1,16 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Bell, CheckCircle2, ChevronRight, ClipboardList, Clock3, PlusCircle, TriangleAlert } from 'lucide-react'
+import { Bell, CheckCircle2, ChevronRight, ClipboardList, Clock3, PlusCircle, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatCard } from '@/components/layout-kit'
 import { StatusBadge } from '@/components/status-badge'
 import { CategoryIcon } from '@/components/category-icon'
+import { NearbyHazards } from '@/components/map/nearby-hazards'
 import { requireUser } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getDictionary } from '@/lib/i18n-server'
+import { categoryLabel } from '@/lib/i18n'
 import {
-  CATEGORY_LABELS,
   formatDateTime,
   isStaffRole,
   timeAgo,
@@ -19,6 +21,7 @@ import {
 export const metadata: Metadata = {
   title: 'Overview',
   description: 'Your road complaint overview for Kanpur.',
+  robots: { index: false, follow: false },
 }
 
 type RecentRow = {
@@ -53,6 +56,15 @@ const IN_PROGRESS: ReportStatus[] = [
   'escalated',
 ]
 
+const VERIFIED: ReportStatus[] = [
+  'verified',
+  'authority_assigned',
+  'in_progress',
+  'repair_completed',
+  'awaiting_confirmation',
+  'resolved',
+]
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -60,6 +72,8 @@ export default async function DashboardPage({
 }) {
   const session = await requireUser('/dashboard')
   const { error } = await searchParams
+  const { locale, dict } = await getDictionary()
+  const copy = dict.app.dashboard
   const admin = createAdminClient()
   const isStaff = isStaffRole(session.profile.role)
 
@@ -82,31 +96,32 @@ export default async function DashboardPage({
   const notifications = (notificationRows ?? []) as NotificationRow[]
 
   const open = all.filter((report) => IN_PROGRESS.includes(report.status))
+  const verified = all.filter((report) => VERIFIED.includes(report.status))
   const resolved = all.filter((report) => report.status === 'resolved')
   const awaiting = all.filter((report) => report.status === 'awaiting_confirmation')
 
   const firstName = session.profile.full_name?.split(' ')[0] ?? 'there'
+  const lead =
+    all.length === 0
+      ? copy.leadEmpty
+      : open.length > 0
+        ? (open.length === 1 ? copy.leadOpenOne : copy.leadOpenOther).replace('{count}', String(open.length))
+        : copy.leadClosed
 
   return (
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-semibold tracking-[0.18em] text-brand uppercase">Citizen dashboard</p>
+          <p className="text-[11px] font-semibold tracking-[0.18em] text-brand uppercase">{copy.eyebrow}</p>
           <h1 className="mt-1.5 font-heading text-2xl font-semibold text-ink sm:text-3xl">
-            Hello, {firstName}
+            {copy.greeting.replace('{name}', firstName)}
           </h1>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            {all.length === 0
-              ? 'Your complaint history will appear here once you report road damage.'
-              : open.length > 0
-                ? `${open.length} ${open.length === 1 ? 'complaint is' : 'complaints are'} moving through the repair pipeline right now.`
-                : 'All your complaints are closed. Spotted something new on the road?'}
-          </p>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{lead}</p>
         </div>
         <Button asChild className="h-10 rounded-lg px-4 text-sm font-semibold">
           <Link href="/report">
             <PlusCircle className="size-4" aria-hidden="true" />
-            Report road damage
+            {copy.reportDamage}
           </Link>
         </Button>
       </header>
@@ -118,10 +133,8 @@ export default async function DashboardPage({
         >
           <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
           <span className="text-foreground">
-            <span className="font-semibold">That area is for authority staff.</span>{' '}
-            <span className="text-muted-foreground">
-              Your account doesn&apos;t have access to the admin console.
-            </span>
+            <span className="font-semibold">{copy.forbiddenTitle}</span>{' '}
+            <span className="text-muted-foreground">{copy.forbiddenBody}</span>
           </span>
         </div>
       )}
@@ -134,44 +147,40 @@ export default async function DashboardPage({
           <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
           <span className="text-foreground">
             <span className="font-semibold">
-              {awaiting.length} {awaiting.length === 1 ? 'repair needs' : 'repairs need'} your confirmation.
+              {(awaiting.length === 1 ? copy.awaitingOne : copy.awaitingOther).replace(
+                '{count}',
+                String(awaiting.length),
+              )}
             </span>{' '}
-            <span className="text-muted-foreground">
-              Marked as repaired by the authority — confirm or reopen.
-            </span>
+            <span className="text-muted-foreground">{copy.awaitingBody}</span>
           </span>
         </Link>
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Total complaints" value={all.length} icon={ClipboardList} tone="brand" />
-        <StatCard label="In progress" value={open.length} icon={Clock3} tone="warning" />
-        <StatCard label="Resolved" value={resolved.length} icon={CheckCircle2} tone="teal" />
-        <StatCard
-          label="Awaiting your confirmation"
-          value={awaiting.length}
-          icon={TriangleAlert}
-          tone={awaiting.length > 0 ? 'critical' : 'default'}
-        />
+        <StatCard label={copy.statTotal} value={all.length} icon={ClipboardList} tone="brand" />
+        <StatCard label={copy.statInProgress} value={open.length} icon={Clock3} tone="warning" />
+        <StatCard label={copy.statVerified} value={verified.length} icon={ShieldCheck} tone="teal" />
+        <StatCard label={copy.statResolved} value={resolved.length} icon={CheckCircle2} tone="teal" />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(16,27,45,0.04)]">
           <div className="flex items-center justify-between border-b border-border px-5 py-4">
-            <h2 className="text-sm font-semibold text-foreground">Recent complaints</h2>
+            <h2 className="text-sm font-semibold text-foreground">{copy.recent}</h2>
             <Link href="/complaints" className="text-xs font-semibold text-brand hover:underline">
-              View all
+              {copy.viewAll}
             </Link>
           </div>
 
           {all.length === 0 ? (
             <div className="px-5 py-10 text-center">
-              <p className="text-sm font-medium text-foreground">No complaints yet</p>
+              <p className="text-sm font-medium text-foreground">{copy.noComplaints}</p>
               <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-muted-foreground">
-                Report a pothole, crack or waterlogged stretch with a geo-tagged photo.
+                {copy.noComplaintsHint}
               </p>
               <Button asChild className="mt-4 h-10 rounded-lg px-4 text-sm font-semibold">
-                <Link href="/report">File your first complaint</Link>
+                <Link href="/report">{copy.fileFirst}</Link>
               </Button>
             </div>
           ) : (
@@ -188,14 +197,14 @@ export default async function DashboardPage({
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-semibold text-foreground">
-                          {CATEGORY_LABELS[report.category]}
+                          {categoryLabel(locale, report.category)}
                         </span>
                         <span className="tabular font-mono text-[11px] text-muted-foreground">
                           {report.complaint_id}
                         </span>
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                        {report.address || 'Location recorded'} · {timeAgo(report.reported_at)}
+                        {report.address || copy.locationRecorded} · {timeAgo(report.reported_at)}
                       </span>
                     </span>
                     <StatusBadge status={report.status} />
@@ -214,12 +223,10 @@ export default async function DashboardPage({
           <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(16,27,45,0.04)]">
             <div className="flex items-center gap-2 border-b border-border px-5 py-4">
               <Bell className="size-4 text-muted-foreground" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-foreground">Updates</h2>
+              <h2 className="text-sm font-semibold text-foreground">{copy.updates}</h2>
             </div>
             {notifications.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-muted-foreground">
-                Notifications about your complaints will show up here.
-              </p>
+              <p className="px-5 py-6 text-sm text-muted-foreground">{copy.noUpdates}</p>
             ) : (
               <ul className="divide-y divide-border">
                 {notifications.map((note) => {
@@ -256,25 +263,27 @@ export default async function DashboardPage({
           </section>
 
           <section className="rounded-xl border border-border bg-card px-5 py-4 shadow-[0_1px_2px_rgba(16,27,45,0.04)]">
-            <h2 className="text-sm font-semibold text-foreground">Account</h2>
+            <h2 className="text-sm font-semibold text-foreground">{copy.account}</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Signed in as</dt>
+                <dt className="text-muted-foreground">{copy.signedInAs}</dt>
                 <dd className="truncate font-medium text-foreground">{session.email ?? '—'}</dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Role</dt>
-                <dd className="font-medium text-foreground">{session.profile.role.replace(/_/g, ' ')}</dd>
+                <dt className="text-muted-foreground">{copy.role}</dt>
+                <dd className="font-medium text-foreground">{dict.roles[session.profile.role]}</dd>
               </div>
             </dl>
             {isStaff && (
               <Button asChild variant="outline" className="mt-4 h-10 w-full rounded-lg text-sm font-semibold">
-                <Link href="/admin">Open review console</Link>
+                <Link href="/admin">{copy.openReview}</Link>
               </Button>
             )}
           </section>
         </div>
       </div>
+
+      <NearbyHazards locale={locale} />
     </div>
   )
 }

@@ -6,14 +6,15 @@ import { initialFormState } from '@/lib/forms'
 import { Field } from '@/components/layout-kit'
 import { Input } from '@/components/ui/input'
 import { SubmitButton } from '@/components/submit-button'
+import type { Dictionary } from '@/lib/i18n'
 
-export function SignupForm() {
+export function SignupForm({ t }: { t: Dictionary['app']['auth']['signupForm'] }) {
   const [state, formAction] = useActionState(signUpAction, initialFormState)
 
   if (state.status === 'success') {
     return (
       <div className="space-y-4 rounded-xl border border-teal/25 bg-teal/5 p-5">
-        <p className="text-sm font-semibold text-foreground">Confirm your email</p>
+        <p className="text-sm font-semibold text-foreground">{t.successTitle}</p>
         <p className="text-sm leading-relaxed text-muted-foreground">{state.message}</p>
       </div>
     )
@@ -30,7 +31,7 @@ export function SignupForm() {
         </p>
       )}
 
-      <Field label="Full name" htmlFor="fullName" error={state.fieldErrors?.fullName} required>
+      <Field label={t.fullName} htmlFor="fullName" error={state.fieldErrors?.fullName} required>
         <Input
           id="fullName"
           name="fullName"
@@ -42,7 +43,7 @@ export function SignupForm() {
         />
       </Field>
 
-      <Field label="Email" htmlFor="email" error={state.fieldErrors?.email} required>
+      <Field label={t.email} htmlFor="email" error={state.fieldErrors?.email} required>
         <Input
           id="email"
           name="email"
@@ -55,12 +56,7 @@ export function SignupForm() {
         />
       </Field>
 
-      <Field
-        label="Mobile number"
-        htmlFor="phone"
-        hint="Used for repair notifications. Optional."
-        error={state.fieldErrors?.phone}
-      >
+      <Field label={t.mobile} htmlFor="phone" hint={t.mobileHint} error={state.fieldErrors?.phone}>
         <Input
           id="phone"
           name="phone"
@@ -73,9 +69,9 @@ export function SignupForm() {
       </Field>
 
       <Field
-        label="Password"
+        label={t.password}
         htmlFor="password"
-        hint="At least 8 characters, with both letters and numbers."
+        hint={t.passwordHint}
         error={state.fieldErrors?.password}
         required
       >
@@ -91,7 +87,7 @@ export function SignupForm() {
         />
       </Field>
 
-      <SubmitButton pendingLabel="Creating account…">Create my account</SubmitButton>
+      <SubmitButton pendingLabel={t.creating}>{t.create}</SubmitButton>
     </form>
   )
 }

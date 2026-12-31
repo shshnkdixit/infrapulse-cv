@@ -7,13 +7,16 @@ import { Field } from '@/components/layout-kit'
 import { SubmitButton } from '@/components/submit-button'
 import { updateProfileAction } from '@/lib/actions/account'
 import { initialFormState } from '@/lib/forms'
+import type { Dictionary } from '@/lib/i18n'
 
 export function ProfileForm({
   fullName,
   phone,
+  t,
 }: {
   fullName: string
   phone: string
+  t: Dictionary['app']['profileForm']
 }) {
   const [state, formAction] = useActionState(updateProfileAction, initialFormState)
 
@@ -38,7 +41,7 @@ export function ProfileForm({
         </div>
       )}
 
-      <Field label="Full name" htmlFor="full_name" required error={state.fieldErrors?.full_name}>
+      <Field label={t.fullName} htmlFor="full_name" required error={state.fieldErrors?.full_name}>
         <Input
           id="full_name"
           name="full_name"
@@ -50,12 +53,7 @@ export function ProfileForm({
         />
       </Field>
 
-      <Field
-        label="Phone number"
-        htmlFor="phone"
-        hint="Shared with the authority only when they need to reach you about a repair."
-        error={state.fieldErrors?.phone}
-      >
+      <Field label={t.phone} htmlFor="phone" hint={t.phoneHint} error={state.fieldErrors?.phone}>
         <Input
           id="phone"
           name="phone"
@@ -64,13 +62,13 @@ export function ProfileForm({
           inputMode="tel"
           maxLength={16}
           defaultValue={phone}
-          placeholder="+91 98xxxxxxxx"
+          placeholder={t.placeholder}
           className="h-10 rounded-lg"
         />
       </Field>
 
-      <SubmitButton className="h-10 w-auto px-5" pendingLabel="Saving…">
-        Save changes
+      <SubmitButton className="h-10 w-auto px-5" pendingLabel={t.saving}>
+        {t.submit}
       </SubmitButton>
     </form>
   )

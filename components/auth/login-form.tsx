@@ -7,8 +7,15 @@ import { initialFormState } from '@/lib/forms'
 import { Field } from '@/components/layout-kit'
 import { Input } from '@/components/ui/input'
 import { SubmitButton } from '@/components/submit-button'
+import type { Dictionary } from '@/lib/i18n'
 
-export function LoginForm({ next }: { next?: string }) {
+export function LoginForm({
+  next,
+  t,
+}: {
+  next?: string
+  t: Dictionary['app']['auth']['loginForm']
+}) {
   const [state, formAction] = useActionState(signInAction, initialFormState)
 
   return (
@@ -24,7 +31,7 @@ export function LoginForm({ next }: { next?: string }) {
         </p>
       )}
 
-      <Field label="Email" htmlFor="email" error={state.fieldErrors?.email}>
+      <Field label={t.email} htmlFor="email" error={state.fieldErrors?.email}>
         <Input
           id="email"
           name="email"
@@ -37,7 +44,7 @@ export function LoginForm({ next }: { next?: string }) {
         />
       </Field>
 
-      <Field label="Password" htmlFor="password" error={state.fieldErrors?.password}>
+      <Field label={t.password} htmlFor="password" error={state.fieldErrors?.password}>
         <Input
           id="password"
           name="password"
@@ -52,11 +59,11 @@ export function LoginForm({ next }: { next?: string }) {
 
       <div className="flex justify-end">
         <Link href="/forgot-password" className="text-sm font-medium text-brand hover:underline">
-          Forgot password?
+          {t.forgot}
         </Link>
       </div>
 
-      <SubmitButton pendingLabel="Signing in…">Sign in</SubmitButton>
+      <SubmitButton pendingLabel={t.signingIn}>{t.signIn}</SubmitButton>
     </form>
   )
 }

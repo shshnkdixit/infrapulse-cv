@@ -7,8 +7,9 @@ import { CategoryIcon } from '@/components/category-icon'
 import { EmptyState } from '@/components/layout-kit'
 import { requireUser } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getDictionary } from '@/lib/i18n-server'
+import { categoryLabel } from '@/lib/i18n'
 import {
-  CATEGORY_LABELS,
   formatDateTime,
   timeAgo,
   type Category,
@@ -20,17 +21,11 @@ import { cn } from '@/lib/utils'
 export const metadata: Metadata = {
   title: 'My complaints',
   description: 'Track the road damage complaints you have submitted in Kanpur.',
+  robots: { index: false, follow: false },
 }
 
-const FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'open', label: 'In progress' },
-  { key: 'confirm', label: 'Needs your confirmation' },
-  { key: 'resolved', label: 'Resolved' },
-  { key: 'closed', label: 'Rejected or duplicate' },
-] as const
-
-type FilterKey = (typeof FILTERS)[number]['key']
+const FILTER_KEYS = ['all', 'open', 'confirm', 'resolved', 'closed'] as const
+type FilterKey = (typeof FILTER_KEYS)[number]
 
 type Row = {
   id: string
@@ -69,9 +64,19 @@ export default async function ComplaintsPage({
 }) {
   const session = await requireUser('/complaints')
   const { filter: rawFilter } = await searchParams
-  const filter: FilterKey = FILTERS.some((item) => item.key === rawFilter)
+  const { locale, dict } = await getDictionary()
+  const copy = dict.app.complaints
+  const filter: FilterKey = FILTER_KEYS.includes(rawFilter as FilterKey)
     ? (rawFilter as FilterKey)
     : 'all'
+
+  const filterLabels: Record<FilterKey, string> = {
+    all: copy.filterAll,
+    open: copy.filterOpen,
+    confirm: copy.filterConfirm,
+    resolved: copy.filterResolved,
+    closed: copy.filterClosed,
+  }
 
   const admin = createAdminClient()
 
@@ -138,27 +143,24 @@ export default async function ComplaintsPage({
     <div className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-heading text-2xl font-semibold text-ink sm:text-3xl">My complaints</h1>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            Every road damage report you filed, with its screening result, current authority and repair
-            status.
-          </p>
+          <h1 className="font-heading text-2xl font-semibold text-ink sm:text-3xl">{copy.title}</h1>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">{copy.lead}</p>
         </div>
         <Button asChild className="h-10 rounded-lg px-4 text-sm font-semibold">
           <Link href="/report">
             <PlusCircle className="size-4" aria-hidden="true" />
-            New complaint
+            {copy.newComplaint}
           </Link>
         </Button>
       </header>
 
-      <nav aria-label="Filter complaints" className="flex flex-wrap gap-2">
-        {FILTERS.map((item) => {
-          const active = item.key === filter
+      <nav aria-label={copy.filtersAria} className="flex flex-wrap gap-2">
+        {FILTER_KEYS.map((key) => {
+          const active = key === filter
           return (
             <Link
-              key={item.key}
-              href={item.key === 'all' ? '/complaints' : `/complaints?filter=${item.key}`}
+              key={key}
+              href={key === 'all' ? '/complaints' : `/complaints?filter=${key}`}
               aria-current={active ? 'page' : undefined}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors',
@@ -167,8 +169,8 @@ export default async function ComplaintsPage({
                   : 'border-border bg-card text-muted-foreground hover:border-ink/30 hover:text-foreground',
               )}
             >
-              {item.label}
-              {item.key === 'confirm' && counts.needsAction > 0 && (
+              {filterLabels[key]}
+              {key === 'confirm' && counts.needsAction > 0 && (
                 <span className="tabular inline-flex min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-bold text-white">
                   {counts.needsAction}
                 </span>
@@ -181,15 +183,11 @@ export default async function ComplaintsPage({
       {reports.length === 0 ? (
         <EmptyState
           icon={FileImage}
-          title={filter === 'all' ? 'You have not filed a complaint yet' : 'Nothing in this view'}
-          description={
-            filter === 'all'
-              ? 'Spotted a pothole, broken surface or damaged manhole? A geo-tagged photo is all it takes to start the repair clock.'
-              : 'Try a different filter to see your other complaints.'
-          }
+          title={filter === 'all' ? copy.emptyAllTitle : copy.emptyOtherTitle}
+          description={filter === 'all' ? copy.emptyAllDesc : copy.emptyOtherDesc}
           action={
             <Button asChild className="h-10 rounded-lg px-4 text-sm font-semibold">
-              <Link href="/report">Report road damage</Link>
+              <Link href="/report">{copy.reportDamage}</Link>
             </Button>
           }
         />
@@ -227,14 +225,14 @@ export default async function ComplaintsPage({
                       <SeverityBadge severity={report.severity} />
                     </div>
                     <p className="mt-1.5 truncate text-sm font-semibold text-foreground">
-                      {CATEGORY_LABELS[report.category]}
+                      {categoryLabel(locale, report.category)}
                       <span className="font-normal text-muted-foreground">
                         {' · '}
-                        {report.address || report.landmark || 'Location recorded'}
+                        {report.address || report.landmark || copy.locationRecorded}
                       </span>
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {report.authority?.code ?? report.authority?.name ?? 'Authority not assigned yet'}
+                      {report.authority?.code ?? report.authority?.name ?? copy.authorityPending}
                       {' · '}
                       {timeAgo(report.reported_at)}
                       {' · '}
