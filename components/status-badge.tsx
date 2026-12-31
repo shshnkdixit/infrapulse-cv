@@ -1,4 +1,6 @@
 import { cn } from '@/lib/utils'
+import { getLocale } from '@/lib/i18n-server'
+import { statusLabel, severityLabel, priorityLabel } from '@/lib/i18n'
 import {
   PRIORITY_LABELS,
   PRIORITY_TONES,
@@ -13,7 +15,7 @@ import {
   type Severity,
 } from '@/lib/domain'
 
-export function StatusBadge({
+export async function StatusBadge({
   status,
   className,
   showDot = true,
@@ -27,6 +29,7 @@ export function StatusBadge({
     description: '',
     tone: 'neutral' as const,
   }
+  const locale = await getLocale()
 
   return (
     <span
@@ -38,12 +41,12 @@ export function StatusBadge({
       title={meta.description}
     >
       {showDot && <span className={cn('size-1.5 rounded-full', TONE_DOTS[meta.tone])} aria-hidden="true" />}
-      {meta.label}
+      {statusLabel(locale, status) || meta.label}
     </span>
   )
 }
 
-export function SeverityBadge({
+export async function SeverityBadge({
   severity,
   className,
 }: {
@@ -51,6 +54,7 @@ export function SeverityBadge({
   className?: string
 }) {
   const tone = SEVERITY_TONES[severity] ?? 'neutral'
+  const locale = await getLocale()
   return (
     <span
       className={cn(
@@ -65,12 +69,12 @@ export function SeverityBadge({
           <span className="relative inline-flex size-1.5 rounded-full bg-critical" />
         </span>
       )}
-      {SEVERITY_LABELS[severity] ?? severity}
+      {severityLabel(locale, severity) || SEVERITY_LABELS[severity] || severity}
     </span>
   )
 }
 
-export function PriorityBadge({
+export async function PriorityBadge({
   priority,
   className,
 }: {
@@ -78,6 +82,7 @@ export function PriorityBadge({
   className?: string
 }) {
   const tone = PRIORITY_TONES[priority] ?? 'neutral'
+  const locale = await getLocale()
   return (
     <span
       className={cn(
@@ -86,7 +91,7 @@ export function PriorityBadge({
         className,
       )}
     >
-      {PRIORITY_LABELS[priority] ?? priority} priority
+      {priorityLabel(locale, priority) || PRIORITY_LABELS[priority] || priority}{locale === 'hi' ? ' प्राथमिकता' : ' priority'}
     </span>
   )
 }

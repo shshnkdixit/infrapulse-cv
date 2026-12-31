@@ -73,6 +73,34 @@ export async function requireAdmin(nextPath?: string): Promise<SessionUser> {
   return session
 }
 
+export async function requireContractor(nextPath?: string): Promise<SessionUser> {
+  const session = await requireUser(nextPath)
+  if (session.profile.role !== 'contractor') {
+    redirect('/dashboard?error=forbidden')
+  }
+  return session
+}
+
+export async function getContractorProfile(session: SessionUser) {
+  if (session.profile.role !== 'contractor') return null
+  const { createAdminClient } = await import('@/lib/supabase/admin')
+  const admin = createAdminClient()
+  const { data: byUser } = await admin
+    .from('contractors')
+    .select('id, user_id, company_name, authority_id, contact_person, phone, email, is_active')
+    .eq('user_id', session.id)
+    .maybeSingle()
+  if (byUser) return byUser
+  if (!session.email) return null
+  const { data: byEmail } = await admin
+    .from('contractors')
+    .select('id, user_id, company_name, authority_id, contact_person, phone, email, is_active')
+    .ilike('email', session.email)
+    .maybeSingle()
+  if (byEmail && !byEmail.user_id) return byEmail
+  return null
+}
+
 export function hasRole(role: Role | null | undefined, allowed: Role[]) {
   return Boolean(role && allowed.includes(role))
 }

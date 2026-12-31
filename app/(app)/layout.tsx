@@ -2,9 +2,10 @@ import { requireUser } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { AppShell } from '@/components/app-shell'
 import { Toaster } from '@/components/ui/sonner'
+import { getLocale } from '@/lib/i18n-server'
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await requireUser()
+  const [session, locale] = await Promise.all([requireUser(), getLocale()])
   const supabase = await createClient()
 
   const { count } = await supabase
@@ -22,6 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         fullName={fullName}
         email={session.email ?? ''}
         unreadCount={count ?? 0}
+        locale={locale}
       >
         {children}
       </AppShell>

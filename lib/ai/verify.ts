@@ -1,10 +1,17 @@
 import type { Category, Severity } from '@/lib/domain'
+import type { ServiceImageSignals } from '@/lib/ai/service'
 
 export type VerificationCheck = {
   id: string
   label: string
   status: 'pass' | 'warn' | 'fail' | 'skipped'
   detail: string
+}
+
+export type NearDuplicateMatch = {
+  distance: number
+  evidenceId: string | null
+  reportId: string | null
 }
 
 export type VerificationInput = {
@@ -23,6 +30,14 @@ export type VerificationInput = {
   reportedAt: string
   hasCoordinates: boolean
   gpsDistanceMeters: number | null
+  /** Nearest perceptual-hash match in the evidence archive, if any. */
+  nearDuplicate?: NearDuplicateMatch | null
+  /** Advisory forensic signals from the AI service. Never proof on their own. */
+  imageSignals?: ServiceImageSignals | null
+  /** Drive Mode sensor events within 75 m in the last 30 days. */
+  sensorCorroborationCount?: number
+  /** Other open complaints for the same category within 75 m. */
+  communityCorroborationCount?: number
 }
 
 export type VerificationResult = {
@@ -36,6 +51,11 @@ export type VerificationResult = {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/**
+ * Multi-signal authenticity scoring. The output is an explainable risk score
+ * for human reviewers: it never rejects a complaint on its own, and an
+ * AI-generated-image indicator (or any single signal) is never treated as proof.
+ */
 export function assessEvidence(input: VerificationInput): VerificationResult {
   const checks: VerificationCheck[] = []
   let suspicion = 0
@@ -57,8 +77,37 @@ export function assessEvidence(input: VerificationInput): VerificationResult {
     })
   }
 
+  // Perceptual near-duplicate: catches re-saved, resized or re-compressed copies.
+  const near = input.nearDuplicate ?? null
+  if (near && near.distance <= 6) {
+    suspicion += 35
+    checks.push({
+      id: 'near_duplicate',
+      label: 'Reused image',
+      status: 'fail',
+      detail: `This photo closely matches an image already in the archive (visual difference ${near.distance}/64). It may be a re-saved or resized copy.`,
+    })
+  } else if (near && near.distance <= 12) {
+    suspicion += 12
+    checks.push({
+      id: 'near_duplicate',
+      label: 'Reused image',
+      status: 'warn',
+      detail: `This photo looks visually similar to an archived image (visual difference ${near.distance}/64). Could be the same damage reported twice.`,
+    })
+  } else {
+    checks.push({
+      id: 'near_duplicate',
+      label: 'Reused image',
+      status: near ? 'pass' : 'skipped',
+      detail: near
+        ? 'No visually similar photo was found in the evidence archive.'
+        : 'Perceptual comparison was not available for this upload.',
+    })
+  }
+
   if (!input.capturedAt) {
-    suspicion += 10
+    suspicion += 8
     checks.push({
       id: 'capture_time',
       label: 'Capture time',
@@ -119,6 +168,71 @@ export function assessEvidence(input: VerificationInput): VerificationResult {
       status: 'pass',
       detail: 'Camera coordinates sit within 500 m of the reported location.',
     })
+  }
+
+  // Metadata consistency: advisory only. Gallery uploads and web images often lack EXIF.
+  const signals = input.imageSignals ?? null
+  if (!signals) {
+    checks.push({
+      id: 'metadata',
+      label: 'Image metadata',
+      status: 'skipped',
+      detail: 'Image metadata was not available for this upload.',
+    })
+  } else {
+    const generatorFlags = signals.software_flags.filter((flag) => flag.includes('AI image generator'))
+    const editorFlags = signals.software_flags.filter((flag) => flag.includes('editor'))
+
+    if (generatorFlags.length > 0) {
+      suspicion += 30
+      checks.push({
+        id: 'metadata',
+        label: 'Image metadata',
+        status: 'fail',
+        detail: `Metadata names an image generator (${signals.exif_software}). This alone does not prove the photo is fake — a reviewer must check it.`,
+      })
+    } else if (signals.looks_like_screenshot) {
+      suspicion += 15
+      checks.push({
+        id: 'metadata',
+        label: 'Image metadata',
+        status: 'warn',
+        detail: 'The image looks like a screenshot rather than a camera photo. Ask for the original.',
+      })
+    } else if (editorFlags.length > 0) {
+      suspicion += 10
+      checks.push({
+        id: 'metadata',
+        label: 'Image metadata',
+        status: 'warn',
+        detail: `Metadata names an image editor (${signals.exif_software}); the photo may have been retouched.`,
+      })
+    } else if (!signals.exif_present) {
+      suspicion += 5
+      checks.push({
+        id: 'metadata',
+        label: 'Image metadata',
+        status: 'warn',
+        detail: 'No EXIF metadata was found. Common for gallery and web images, so treated as a weak signal.',
+      })
+    } else {
+      checks.push({
+        id: 'metadata',
+        label: 'Image metadata',
+        status: 'pass',
+        detail: `Camera metadata is present${signals.exif_camera_make ? ` (${signals.exif_camera_make})` : ''}.`,
+      })
+    }
+
+    if (signals.blur_laplacian > 0 && signals.blur_laplacian < 8) {
+      suspicion += 5
+      checks.push({
+        id: 'image_quality',
+        label: 'Image clarity',
+        status: 'warn',
+        detail: 'The photo is very blurry, which makes damage verification harder.',
+      })
+    }
   }
 
   if (!input.analysis) {
@@ -189,17 +303,58 @@ export function assessEvidence(input: VerificationInput): VerificationResult {
     }
   }
 
-  const suspicionScore = Math.min(100, suspicion)
+  // Drive Mode sensor events are independent evidence collected without the camera.
+  const sensorCount = input.sensorCorroborationCount ?? 0
+  if (sensorCount > 0) {
+    suspicion = Math.max(0, suspicion - 10)
+    checks.push({
+      id: 'sensor_corroboration',
+      label: 'Sensor corroboration',
+      status: 'pass',
+      detail: `${sensorCount} Drive Mode sensor event${sensorCount === 1 ? '' : 's'} detected near this location recently.`,
+    })
+  } else {
+    checks.push({
+      id: 'sensor_corroboration',
+      label: 'Sensor corroboration',
+      status: 'skipped',
+      detail: 'No Drive Mode sensor events near this location.',
+    })
+  }
+
+  const communityCount = input.communityCorroborationCount ?? 0
+  if (communityCount > 0) {
+    suspicion = Math.max(0, suspicion - 10)
+    checks.push({
+      id: 'community_corroboration',
+      label: 'Community corroboration',
+      status: 'pass',
+      detail: `${communityCount} other open complaint${communityCount === 1 ? '' : 's'} for the same damage nearby.`,
+    })
+  } else {
+    checks.push({
+      id: 'community_corroboration',
+      label: 'Community corroboration',
+      status: 'skipped',
+      detail: 'No other open complaints for the same damage nearby.',
+    })
+  }
+
+  const suspicionScore = Math.max(0, Math.min(100, suspicion))
   const authenticityScore = Math.max(0, 100 - suspicionScore)
   const isSuspicious = suspicionScore >= 45
-  const reasons = checks.filter((check) => check.status === 'fail').map((check) => check.detail)
+  const reasons = checks
+    .filter((check) => check.status === 'fail' || check.status === 'warn')
+    .map((check) => check.detail)
 
   return {
     authenticityScore,
     suspicionScore,
-    duplicateDetected: input.exactDuplicate,
+    duplicateDetected: input.exactDuplicate || Boolean(near && near.distance <= 6),
     isSuspicious,
-    suspiciousReason: isSuspicious ? reasons.join(' ') || 'Multiple authenticity warnings.' : null,
+    suspiciousReason: isSuspicious
+      ? reasons.slice(0, 4).join(' ') || 'Multiple authenticity warnings.'
+      : null,
     checks,
   }
 }

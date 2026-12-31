@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react'
 import { getSession } from '@/lib/auth'
 import { getPublicMapReports, getPublicStats } from '@/lib/data/public'
 import { PublicMap } from '@/components/map/public-map'
+import { NearbyHazards } from '@/components/map/nearby-hazards'
 import { SiteHeader } from '@/components/landing/site-header'
 import { SiteFooter } from '@/components/landing/site-footer'
 import { formatHours } from '@/lib/domain'
@@ -72,6 +73,8 @@ export default async function MapPage() {
           </header>
 
           <PublicMap reports={reports} />
+
+          <NearbyHazards />
 
           <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center">
             <p className="text-sm text-muted-foreground">
