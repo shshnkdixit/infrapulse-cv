@@ -6,7 +6,13 @@ import { CheckCircle2, LoaderCircle, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { confirmResolutionAction } from '@/lib/actions/reports'
 
-export function ResolutionConfirm({ reportId }: { reportId: string }) {
+export function ResolutionConfirm({
+  reportId,
+  t,
+}: {
+  reportId: string
+  t: { confirmPrompt: string; confirmRepair: string; notFixed: string; confirmError: string }
+}) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [choice, setChoice] = useState<'confirmed' | 'disputed' | null>(null)
@@ -19,7 +25,7 @@ export function ResolutionConfirm({ reportId }: { reportId: string }) {
     startTransition(async () => {
       const result = await confirmResolutionAction(reportId, confirmed)
       if (result.status === 'error') {
-        setError(result.message ?? 'Something went wrong. Try again.')
+        setError(result.message ?? t.confirmError)
         return
       }
       setChoice(confirmed ? 'confirmed' : 'disputed')
@@ -46,9 +52,7 @@ export function ResolutionConfirm({ reportId }: { reportId: string }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-sm leading-relaxed text-muted-foreground">
-        The authority marked this repair as done. Confirm only if the road is actually fixed on the spot.
-      </p>
+      <p className="text-sm leading-relaxed text-muted-foreground">{t.confirmPrompt}</p>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -61,7 +65,7 @@ export function ResolutionConfirm({ reportId }: { reportId: string }) {
           ) : (
             <CheckCircle2 className="size-4" aria-hidden="true" />
           )}
-          Confirm repair
+          {t.confirmRepair}
         </Button>
         <Button
           type="button"
@@ -71,7 +75,7 @@ export function ResolutionConfirm({ reportId }: { reportId: string }) {
           className="h-10 rounded-lg px-4 text-sm font-semibold"
         >
           <RotateCcw className="size-4" aria-hidden="true" />
-          Not fixed — reopen
+          {t.notFixed}
         </Button>
       </div>
       {error && (

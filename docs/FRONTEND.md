@@ -30,7 +30,7 @@ Private app routes (`/dashboard`, `/report`, `/complaints`, `/admin`, `/contract
 - Devanagari needs a font with those glyphs. `app/layout.tsx` loads `Noto Sans Devanagari` as a fallback in the `--font-sans`, `--font-heading` and `--font-mono` stacks, so Hindi renders correctly without replacing the Latin fonts.
 - Public pages set `lang` on their content wrapper to the active locale.
 
-**Coverage:** the landing page, header/mobile navigation, footer, app shell labels and role labels, and status/category/severity/priority badges are bilingual. The remaining public page content (map headings and filters, transparency dashboard, legal/help body text) and authenticated screens (dashboards, admin tools, report form copy, notification centre) and server-side validation/action messages are still English-only — see "Remaining work" below.
+**Coverage:** bilingual — landing page, header/mobile navigation, footer, app shell labels and role labels, auth layout and all auth pages/forms, citizen dashboard, report page and report form (including validation and category/severity hints), complaints list, complaint detail and resolution confirmation, notifications, profile, public map page, map filters, map popups, nearby-hazards widget, and the transparency dashboard. Still English-only: admin console pages and action controls, the contractor dashboard and its task forms, legal/help/contact body text, server action/toast messages and relative time strings from `lib/domain.ts` — see "Remaining work" below.
 
 ## Accessibility
 
@@ -42,7 +42,8 @@ Private app routes (`/dashboard`, `/report`, `/complaints`, `/admin`, `/contract
 
 ## Remaining frontend work
 
-1. Translate the remaining screens and form copy into Hindi (dashboards, report form, admin tables, notification centre, map filters, nearby-hazards widget) and client-side validation messages. Server action messages come from protected backend files and stay English.
+1. Translate the remaining screens into Hindi: admin console pages and admin action components (`components/admin/*`), the contractor dashboard and its task/evidence/action controls (`ops-controls.tsx`), legal/help/contact body text, server action messages/toasts (protected backend files, stay English) and relative time formatting (`timeAgo` in `lib/domain.ts`).
+2. Continue UI polish on the admin console: filters (severity, location), responsive tables, analytics charts and operational cards are still unchanged from the earlier build.
 2. Move the perceptual-hash checks to a real search index (backend task) and connect email/SMS/push delivery when providers are available.
 3. Android Drive Mode cannot be built in this workspace (no JDK, Android SDK or Gradle wrapper) and the TFLite classifier asset is not bundled; see `android/README.md`.
 4. AI detection needs trained weights (`ai-service/models`) or AI Gateway billing credit; until then complaints are reviewed manually and the AI status is shown honestly.

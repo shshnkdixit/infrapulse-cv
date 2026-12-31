@@ -12,16 +12,13 @@ import { createReportAction } from '@/lib/actions/reports'
 import { initialFormState } from '@/lib/forms'
 import {
   CATEGORIES,
-  CATEGORY_HINTS,
-  CATEGORY_LABELS,
   EVIDENCE_MIME_TYPES,
   MAX_EVIDENCE_BYTES,
   SEVERITIES,
-  SEVERITY_HINTS,
-  SEVERITY_LABELS,
   type Category,
   type Severity,
 } from '@/lib/domain'
+import { categoryLabel, severityLabel, type Dictionary, type Locale } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 const MAX_PHOTOS = 3
@@ -38,7 +35,15 @@ type PhotoDraft = {
 
 type SegmentOption = { id: string; name: string; road_code: string | null }
 
-export function ReportForm({ segments }: { segments: SegmentOption[] }) {
+export function ReportForm({
+  segments,
+  locale = 'en',
+  t,
+}: {
+  segments: SegmentOption[]
+  locale?: Locale
+  t: Dictionary['app']['reportForm']
+}) {
   const router = useRouter()
   const [state, formAction, actionPending] = useActionState(createReportAction, initialFormState)
   const [isSubmitting, startTransition] = useTransition()
@@ -89,15 +94,15 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
 
     for (const file of incoming) {
       if (photos.length + accepted.length >= MAX_PHOTOS) {
-        rejected = `You can attach up to ${MAX_PHOTOS} photos.`
+        rejected = t.photoErrorMax.replace('{max}', String(MAX_PHOTOS))
         break
       }
       if (!(EVIDENCE_MIME_TYPES as readonly string[]).includes(file.type.toLowerCase())) {
-        rejected = 'Only JPEG, PNG, WebP or HEIC photos are accepted.'
+        rejected = t.photoErrorType
         continue
       }
       if (file.size > MAX_EVIDENCE_BYTES) {
-        rejected = 'Each photo must be 10 MB or smaller.'
+        rejected = t.photoErrorSize
         continue
       }
 
@@ -131,7 +136,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
 
   function captureLocation() {
     if (!('geolocation' in navigator)) {
-      setLocationMessage('This browser does not support location capture. Enter the coordinates manually.')
+      setLocationMessage(t.geoUnsupported)
       return
     }
 
@@ -145,16 +150,12 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
         setAccuracy(Math.round(position.coords.accuracy))
         setLocating(false)
         setLocationMessage(
-          `Location captured with about ${Math.round(position.coords.accuracy)} m accuracy.`,
+          t.locationCaptured.replace('{accuracy}', String(Math.round(position.coords.accuracy))),
         )
       },
       (error) => {
         setLocating(false)
-        setLocationMessage(
-          error.code === error.PERMISSION_DENIED
-            ? 'Location permission was denied. Allow access or type the coordinates below.'
-            : 'Could not get a precise fix. Try again outdoors or enter the coordinates manually.',
-        )
+        setLocationMessage(error.code === error.PERMISSION_DENIED ? t.geoDenied : t.geoFailed)
       },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 },
     )
@@ -164,18 +165,18 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
     event.preventDefault()
 
     const errors: Record<string, string> = {}
-    if (!category) errors.category = 'Choose the type of damage.'
+    if (!category) errors.category = t.errCategory
     if (description.trim().length < 10) {
-      errors.description = 'Describe the damage in at least 10 characters.'
+      errors.description = t.errDescription
     }
-    if (photos.length === 0) errors.photos = 'Add at least one photo of the damage.'
+    if (photos.length === 0) errors.photos = t.errPhotos
 
     const lat = Number(latitude)
     const lng = Number(longitude)
     if (!latitude || !longitude || Number.isNaN(lat) || Number.isNaN(lng)) {
-      errors.latitude = 'Capture or enter the location of the damage.'
+      errors.latitude = t.errLocation
     } else if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      errors.latitude = 'Coordinates are out of range.'
+      errors.latitude = t.errCoords
     }
 
     setLocalErrors(errors)
@@ -219,15 +220,15 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
           className="flex gap-3 rounded-xl border border-critical/25 bg-critical/5 px-4 py-3 text-sm text-critical"
         >
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <p>{state.message ?? 'Please fix the highlighted fields and submit again.'}</p>
+          <p>{state.message ?? t.errorSummary}</p>
         </div>
       ) : null}
 
       {/* Photographs */}
       <Section
         step="01"
-        title="Photograph the damage"
-        description={`Up to ${MAX_PHOTOS} photos. Capture directly in the app when you can — the timestamp and location are recorded for verification.`}
+        title={t.stepPhotos}
+        description={t.stepPhotosDesc.replace('{max}', String(MAX_PHOTOS))}
       >
         <input
           ref={cameraInputRef}
@@ -263,8 +264,8 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
               <ImagePlus className="size-5" aria-hidden="true" />
             </span>
             <span>
-              <span className="block text-sm font-semibold text-foreground">Take a photo</span>
-              <span className="block text-xs text-muted-foreground">Opens the rear camera with GPS</span>
+              <span className="block text-sm font-semibold text-foreground">{t.takePhoto}</span>
+              <span className="block text-xs text-muted-foreground">{t.takePhotoHint}</span>
             </span>
           </button>
 
@@ -278,8 +279,8 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
               <ImagePlus className="size-5" aria-hidden="true" />
             </span>
             <span>
-              <span className="block text-sm font-semibold text-foreground">Choose from gallery</span>
-              <span className="block text-xs text-muted-foreground">Existing photos on this device</span>
+              <span className="block text-sm font-semibold text-foreground">{t.gallery}</span>
+              <span className="block text-xs text-muted-foreground">{t.galleryHint}</span>
             </span>
           </button>
         </div>
@@ -298,12 +299,12 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
                   className="aspect-4/3 w-full object-cover"
                 />
                 <span className="absolute top-2 left-2 rounded-full bg-ink/80 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white uppercase">
-                  {photo.source === 'camera' ? 'Camera' : 'Gallery'}
+                  {photo.source === 'camera' ? t.badgeCamera : t.badgeGallery}
                 </span>
                 <button
                   type="button"
                   onClick={() => removePhoto(photo.id)}
-                  aria-label={`Remove ${photo.file.name}`}
+                  aria-label={t.removePhoto.replace('{name}', photo.file.name)}
                   className="absolute top-2 right-2 inline-flex size-7 items-center justify-center rounded-full bg-ink/80 text-white transition-colors hover:bg-critical"
                 >
                   <Trash2 className="size-3.5" aria-hidden="true" />
@@ -326,13 +327,9 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
       </Section>
 
       {/* Category + severity */}
-      <Section
-        step="02"
-        title="What is wrong with the road?"
-        description="Pick the closest match. Automated screening will confirm the category from your photo."
-      >
+      <Section step="02" title={t.stepDetails} description={t.stepDetailsDesc}>
         <fieldset>
-          <legend className="sr-only">Damage type</legend>
+          <legend className="sr-only">{t.damageTypeLegend}</legend>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {CATEGORIES.map((value) => {
               const active = category === value
@@ -359,14 +356,14 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
                     className={cn('size-5', active ? 'text-brand' : 'text-muted-foreground')}
                   />
                   <span className="text-xs font-semibold leading-snug text-foreground">
-                    {CATEGORY_LABELS[value]}
+                    {categoryLabel(locale, value)}
                   </span>
                 </label>
               )
             })}
           </div>
           {category && (
-            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{CATEGORY_HINTS[category]}</p>
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t.categoryHints[category]}</p>
           )}
           {fieldErrors.category && (
             <p className="mt-2 text-xs font-medium text-critical" role="alert">
@@ -376,7 +373,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
         </fieldset>
 
         <fieldset className="mt-6">
-          <legend className="mb-2 text-sm font-medium text-foreground">How serious is it?</legend>
+          <legend className="mb-2 text-sm font-medium text-foreground">{t.severityLegend}</legend>
           <div className="grid gap-2 sm:grid-cols-4">
             {SEVERITIES.map((value) => {
               const active = severity === value
@@ -398,9 +395,9 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
                     onChange={() => setSeverity(value)}
                     className="sr-only"
                   />
-                  <span className="text-sm font-semibold">{SEVERITY_LABELS[value]}</span>
+                  <span className="text-sm font-semibold">{severityLabel(locale, value)}</span>
                   <span className={cn('text-[11px] leading-snug', active ? 'text-white/70' : 'text-muted-foreground')}>
-                    {SEVERITY_HINTS[value]}
+                    {t.severityHints[value]}
                   </span>
                 </label>
               )
@@ -410,9 +407,9 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
 
         <div className="mt-6">
           <Field
-            label="Describe the damage"
+            label={t.describe}
             htmlFor="description"
-            hint={`${description.length}/2000 characters`}
+            hint={t.describeHint.replace('{count}', String(description.length))}
             error={fieldErrors.description}
             required
           >
@@ -423,7 +420,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
               onChange={(event) => setDescription(event.target.value)}
               maxLength={2000}
               rows={4}
-              placeholder="e.g. Deep pothole across the left lane just after the Shivaji Road junction. Two-wheelers swerve into the oncoming lane to avoid it, especially at night."
+              placeholder={t.describePlaceholder}
               aria-invalid={Boolean(fieldErrors.description)}
             />
           </Field>
@@ -431,11 +428,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
       </Section>
 
       {/* Location */}
-      <Section
-        step="03"
-        title="Where is it?"
-        description="Use your current location while standing at the spot. Coordinates decide which authority owns the road."
-      >
+      <Section step="03" title={t.stepLocation} description={t.stepLocationDesc}>
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
@@ -449,7 +442,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
             ) : (
               <Crosshair className="size-4" aria-hidden="true" />
             )}
-            {locating ? 'Finding your location…' : 'Use my current location'}
+            {locating ? t.findingLocation : t.useLocation}
           </Button>
           {latitude && longitude && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-teal/10 px-3 py-1.5 text-xs font-medium text-teal">
@@ -467,7 +460,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
         )}
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Field label="Latitude" htmlFor="latitude" required error={fieldErrors.latitude}>
+          <Field label={t.latitude} htmlFor="latitude" required error={fieldErrors.latitude}>
             <Input
               id="latitude"
               name="latitude"
@@ -478,7 +471,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
               className="h-11 tabular"
             />
           </Field>
-          <Field label="Longitude" htmlFor="longitude" required error={fieldErrors.longitude}>
+          <Field label={t.longitude} htmlFor="longitude" required error={fieldErrors.longitude}>
             <Input
               id="longitude"
               name="longitude"
@@ -493,9 +486,9 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field
-            label="Nearest address or crossing"
+            label={t.address}
             htmlFor="address"
-            hint="Helps the crew find the spot quickly."
+            hint={t.addressHint}
             error={fieldErrors.address}
           >
             <Input
@@ -507,7 +500,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
               className="h-11"
             />
           </Field>
-          <Field label="Landmark" htmlFor="landmark" error={fieldErrors.landmark}>
+          <Field label={t.landmark} htmlFor="landmark" error={fieldErrors.landmark}>
             <Input
               id="landmark"
               name="landmark"
@@ -522,9 +515,9 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
         {segments.length > 0 && (
           <div className="mt-4">
             <Field
-              label="Road or stretch"
+              label={t.road}
               htmlFor="roadSegmentId"
-              hint="Choosing the road lets us route the complaint to its recorded owner."
+              hint={t.roadHint}
               error={fieldErrors.roadSegmentId}
             >
               <select
@@ -534,7 +527,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
                 onChange={(event) => setSegmentId(event.target.value)}
                 className="h-11 w-full rounded-lg border border-input bg-transparent px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               >
-                <option value="">Not sure which road</option>
+                <option value="">{t.notSureRoad}</option>
                 {segments.map((segment) => (
                   <option key={segment.id} value={segment.id}>
                     {segment.name}
@@ -554,9 +547,9 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
             className="mt-0.5 size-4 accent-[color:var(--brand)]"
           />
           <span>
-            <span className="block text-sm font-medium text-foreground">Show on the public complaint map</span>
+            <span className="block text-sm font-medium text-foreground">{t.publicLabel}</span>
             <span className="block text-xs leading-relaxed text-muted-foreground">
-              Only the category, severity, status and rough location are published. Your name and photos stay private.
+              {t.publicHint}
             </span>
           </span>
         </label>
@@ -565,7 +558,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-teal" aria-hidden="true" />
-          Submitting a knowingly false complaint is a misuse of the civic system. Photos are checked for duplicates and authenticity.
+          {t.warning}
         </p>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
           {busy && (
@@ -575,7 +568,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
               className="flex w-full items-center gap-2 text-xs text-muted-foreground sm:w-64"
             >
               <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-              <span>Uploading photos and running automated screening…</span>
+              <span>{t.uploading}</span>
             </div>
           )}
           <Button
@@ -585,7 +578,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
             className="h-11 w-full rounded-xl text-sm font-semibold sm:w-auto sm:min-w-48"
           >
             {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-            {busy ? 'Submitting…' : 'Submit complaint'}
+            {busy ? t.submitting : t.submit}
           </Button>
         </div>
       </div>

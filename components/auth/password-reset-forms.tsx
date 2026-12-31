@@ -6,8 +6,9 @@ import { initialFormState } from '@/lib/forms'
 import { Field } from '@/components/layout-kit'
 import { Input } from '@/components/ui/input'
 import { SubmitButton } from '@/components/submit-button'
+import type { Dictionary } from '@/lib/i18n'
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ t }: { t: Dictionary['app']['auth']['forgotForm'] }) {
   const [state, formAction] = useActionState(requestPasswordResetAction, initialFormState)
 
   return (
@@ -26,7 +27,7 @@ export function ForgotPasswordForm() {
         </p>
       )}
 
-      <Field label="Email" htmlFor="email" error={state.fieldErrors?.email} required>
+      <Field label={t.email} htmlFor="email" error={state.fieldErrors?.email} required>
         <Input
           id="email"
           name="email"
@@ -38,12 +39,12 @@ export function ForgotPasswordForm() {
         />
       </Field>
 
-      <SubmitButton pendingLabel="Sending link…">Send reset link</SubmitButton>
+      <SubmitButton pendingLabel={t.sending}>{t.submit}</SubmitButton>
     </form>
   )
 }
 
-export function ResetPasswordForm() {
+export function ResetPasswordForm({ t }: { t: Dictionary['app']['auth']['resetForm'] }) {
   const [state, formAction] = useActionState(updatePasswordAction, initialFormState)
 
   return (
@@ -58,9 +59,9 @@ export function ResetPasswordForm() {
       )}
 
       <Field
-        label="New password"
+        label={t.newPassword}
         htmlFor="password"
-        hint="At least 8 characters, with both letters and numbers."
+        hint={t.hint}
         error={state.fieldErrors?.password}
         required
       >
@@ -74,7 +75,7 @@ export function ResetPasswordForm() {
         />
       </Field>
 
-      <Field label="Confirm password" htmlFor="confirmPassword" error={state.fieldErrors?.confirmPassword} required>
+      <Field label={t.confirm} htmlFor="confirmPassword" error={state.fieldErrors?.confirmPassword} required>
         <Input
           id="confirmPassword"
           name="confirmPassword"
@@ -85,7 +86,7 @@ export function ResetPasswordForm() {
         />
       </Field>
 
-      <SubmitButton pendingLabel="Saving password…">Save new password</SubmitButton>
+      <SubmitButton pendingLabel={t.saving}>{t.save}</SubmitButton>
     </form>
   )
 }

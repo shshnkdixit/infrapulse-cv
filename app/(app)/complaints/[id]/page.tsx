@@ -23,11 +23,9 @@ import { KeyValue, SectionCard } from '@/components/layout-kit'
 import { ResolutionConfirm } from '@/components/complaints/resolution-confirm'
 import { getContractorProfile, getSession } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getDictionary } from '@/lib/i18n-server'
+import { categoryLabel, statusLabel } from '@/lib/i18n'
 import {
-  AI_STATUS_LABELS,
-  CATEGORY_LABELS,
-  OWNERSHIP_LABELS,
-  SEVERITY_LABELS,
   formatBytes,
   formatDateTime,
   formatHours,
@@ -37,6 +35,7 @@ import {
   type ReportStatus,
   type Severity,
 } from '@/lib/domain'
+import { cn } from '@/lib/utils'
 
 type DetailReport = {
   id: string
@@ -105,6 +104,21 @@ type UpdateRow = {
   created_at: string
 }
 
+const LIFECYCLE_INDEX: Partial<Record<ReportStatus, number>> = {
+  submitted: 1,
+  ai_verification: 1,
+  pending_review: 1,
+  verified: 2,
+  authority_assigned: 3,
+  in_progress: 4,
+  repair_completed: 4,
+  awaiting_confirmation: 5,
+  resolved: 6,
+  reopened: 2,
+  escalated: 4,
+  on_hold: 3,
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -124,9 +138,15 @@ export default async function ComplaintDetailPage({
   params: Promise<{ id: string }>
   searchParams: Promise<{ new?: string }>
 }) {
-  const [{ id }, query, session] = await Promise.all([params, searchParams, getSession()])
+  const [{ id }, query, session, { locale, dict }] = await Promise.all([
+    params,
+    searchParams,
+    getSession(),
+    getDictionary(),
+  ])
   if (!session) redirect(`/login?next=${encodeURIComponent(`/complaints/${id}`)}`)
 
+  const copy = dict.app.complaintDetail
   const admin = createAdminClient()
 
   const { data: reportRow } = await admin
@@ -231,6 +251,16 @@ export default async function ComplaintDetailPage({
       ? (new Date(report.resolved_at).getTime() - new Date(report.reported_at).getTime()) / 3_600_000
       : null
 
+  const lifecycleSteps = [
+    copy.lifecycleDetect,
+    copy.lifecycleVerify,
+    copy.lifecycleReport,
+    copy.lifecycleAssign,
+    copy.lifecycleRepair,
+    copy.lifecycleConfirm,
+  ]
+  const lifecycleIndex = LIFECYCLE_INDEX[report.status]
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -239,14 +269,14 @@ export default async function ComplaintDetailPage({
           className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
-          All complaints
+          {copy.backAll}
         </Link>
         {isStaff && (
           <Link
             href={`/admin/complaints/${report.id}`}
             className="text-sm font-medium text-brand hover:underline"
           >
-            Open in review console
+            {copy.openReview}
           </Link>
         )}
       </div>
@@ -255,10 +285,12 @@ export default async function ComplaintDetailPage({
         <div className="flex items-start gap-3 rounded-xl border border-teal/30 bg-teal/5 px-4 py-3.5">
           <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-teal" aria-hidden="true" />
           <div className="text-sm leading-relaxed text-foreground">
-            <p className="font-semibold">Complaint {report.complaint_id} submitted.</p>
+            <p className="font-semibold">{copy.submittedTitle.replace('{id}', report.complaint_id)}</p>
             <p className="text-muted-foreground">
-              Automated screening has run on your photos. A reviewer will verify it before it moves to{' '}
-              {report.authority?.code ?? report.authority?.name ?? 'the road authority'}.
+              {copy.submittedBody.replace(
+                '{authority}',
+                report.authority?.code ?? report.authority?.name ?? copy.authorityFallback,
+              )}
             </p>
           </div>
         </div>
@@ -276,7 +308,7 @@ export default async function ComplaintDetailPage({
             </div>
             <h1 className="mt-3 flex items-start gap-2.5 font-heading text-2xl font-semibold text-balance text-ink sm:text-3xl">
               <CategoryIcon category={report.category} className="mt-1.5 size-6 shrink-0 text-brand" />
-              {CATEGORY_LABELS[report.category]}
+              {categoryLabel(locale, report.category)}
             </h1>
             <p className="mt-2 flex items-start gap-1.5 text-sm text-muted-foreground">
               <MapPin className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -287,21 +319,52 @@ export default async function ComplaintDetailPage({
             </p>
           </div>
           <div className="text-right text-xs text-muted-foreground">
-            <p>Reported {formatDateTime(report.reported_at)}</p>
+            <p>{copy.reportedAt.replace('{date}', formatDateTime(report.reported_at))}</p>
             <p className="mt-0.5">{timeAgo(report.reported_at)}</p>
           </div>
         </div>
         <p className="mt-4 max-w-3xl text-sm leading-relaxed text-pretty text-foreground/90">
           {report.description}
         </p>
+
+        <div className="mt-5 border-t border-border pt-4">
+          {lifecycleIndex !== undefined ? (
+            <ol className="grid grid-cols-6 gap-1.5" aria-label={copy.lifecycleTitle}>
+              {lifecycleSteps.map((step, index) => {
+                const done = index < lifecycleIndex
+                const current = index === lifecycleIndex
+                return (
+                  <li key={step} className="flex flex-col gap-1.5" aria-current={current ? 'step' : undefined}>
+                    <span
+                      className={cn(
+                        'h-1.5 rounded-full',
+                        done ? 'bg-teal' : current ? 'bg-brand' : 'bg-muted',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={cn(
+                        'truncate text-[11px]',
+                        current ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                      )}
+                    >
+                      {step}
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+          ) : (
+            <p className="text-xs font-medium text-muted-foreground">
+              {copy.lifecycleClosed.replace('{status}', statusLabel(locale, report.status))}
+            </p>
+          )}
+        </div>
       </header>
 
       {isOwner && canConfirm && (
-        <SectionCard
-          title="Is the road fixed?"
-          description="Your confirmation closes this complaint. If the repair is incomplete, reopen it for the authority."
-        >
-          <ResolutionConfirm reportId={report.id} />
+        <SectionCard title={copy.confirmTitle} description={copy.confirmDesc}>
+          <ResolutionConfirm reportId={report.id} t={copy} />
         </SectionCard>
       )}
 
@@ -309,9 +372,9 @@ export default async function ComplaintDetailPage({
         <div className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3.5 text-sm">
           <ShieldAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
           <div>
-            <p className="font-semibold text-foreground">Authenticity flag raised during screening</p>
+            <p className="font-semibold text-foreground">{copy.suspiciousTitle}</p>
             <p className="mt-0.5 leading-relaxed text-muted-foreground">
-              {report.suspicious_reason ?? 'A reviewer needs to look at the evidence manually.'}
+              {report.suspicious_reason ?? copy.suspiciousFallback}
             </p>
           </div>
         </div>
@@ -320,11 +383,14 @@ export default async function ComplaintDetailPage({
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-5">
           <SectionCard
-            title="Evidence"
-            description={`${evidence.length} ${evidence.length === 1 ? 'photo' : 'photos'} attached to this complaint`}
+            title={copy.evidenceTitle}
+            description={(evidence.length === 1 ? copy.evidenceDescOne : copy.evidenceDescOther).replace(
+              '{count}',
+              String(evidence.length),
+            )}
           >
             {evidence.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No photos were stored for this complaint.</p>
+              <p className="text-sm text-muted-foreground">{copy.noPhotos}</p>
             ) : (
               <ul className="grid gap-4 sm:grid-cols-2">
                 {evidence.map((item, index) => {
@@ -337,7 +403,9 @@ export default async function ComplaintDetailPage({
                           /* eslint-disable-next-line @next/next/no-img-element */
                           <img
                             src={url}
-                            alt={`Evidence ${index + 1}: ${item.file_name ?? 'road damage photo'}`}
+                            alt={copy.evidenceAlt
+                              .replace('{index}', String(index + 1))
+                              .replace('{name}', item.file_name ?? copy.roadDamagePhoto)}
                             className="size-full object-cover"
                           />
                         ) : (
@@ -349,17 +417,19 @@ export default async function ComplaintDetailPage({
                           {item.source === 'camera' ? (
                             <Camera className="size-3" aria-hidden="true" />
                           ) : null}
-                          {item.source === 'camera' ? 'Camera' : 'Gallery'}
+                          {item.source === 'camera' ? dict.app.reportForm.badgeCamera : dict.app.reportForm.badgeGallery}
                         </span>
                         {result?.exact_duplicate && (
                           <span className="absolute top-2 right-2 rounded-full bg-critical px-2 py-0.5 text-[10px] font-semibold text-white uppercase">
-                            Duplicate
+                            {copy.duplicateBadge}
                           </span>
                         )}
                       </div>
                       <div className="space-y-1 px-3 py-2.5 text-xs text-muted-foreground">
                         <p className="tabular">
-                          {item.captured_at ? `Captured ${formatDateTime(item.captured_at)}` : 'Capture time not recorded'}
+                          {item.captured_at
+                            ? copy.captured.replace('{date}', formatDateTime(item.captured_at))
+                            : copy.captureMissing}
                         </p>
                         <p className="flex flex-wrap gap-x-2">
                           <span>{formatBytes(item.file_size_bytes)}</span>
@@ -368,7 +438,12 @@ export default async function ComplaintDetailPage({
                           {result?.suspicion_score != null && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span>Authenticity score {100 - Math.round(result.suspicion_score)}/100</span>
+                              <span>
+                                {copy.authenticityScore.replace(
+                                  '{score}',
+                                  String(100 - Math.round(result.suspicion_score)),
+                                )}
+                              </span>
                             </>
                           )}
                         </p>
@@ -381,7 +456,7 @@ export default async function ComplaintDetailPage({
 
             {verification && (verification.suspicion_reasons?.length ?? 0) > 0 && (
               <div className="mt-4 rounded-lg border border-warning/30 bg-warning/5 px-3.5 py-3">
-                <p className="text-xs font-semibold text-foreground">Checks that raised a flag</p>
+                <p className="text-xs font-semibold text-foreground">{copy.flaggedTitle}</p>
                 <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-muted-foreground">
                   {verification.suspicion_reasons?.map((reason, index) => (
                     <li key={index} className="flex gap-2">
@@ -394,14 +469,12 @@ export default async function ComplaintDetailPage({
             )}
           </SectionCard>
 
-          <SectionCard
-            title="Automated screening"
-            description="Every photo is checked before a human reviewer sees the complaint."
-          >
+          <SectionCard title={copy.screeningTitle} description={copy.screeningDesc}>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary" className="gap-1.5">
                 <Sparkles className="size-3.5" aria-hidden="true" />
-                {AI_STATUS_LABELS[report.ai_status] ?? report.ai_status}
+                {dict.app.shared.aiStatus[report.ai_status as keyof typeof dict.app.shared.aiStatus] ??
+                  report.ai_status}
               </Badge>
               {report.ai_model_version && (
                 <span className="font-mono text-[11px] text-muted-foreground">{report.ai_model_version}</span>
@@ -410,31 +483,29 @@ export default async function ComplaintDetailPage({
 
             {report.ai_detected_category ? (
               <dl className="mt-4 grid gap-4 sm:grid-cols-3">
-                <KeyValue label="Detected damage">
+                <KeyValue label={copy.detectedDamage}>
                   <span className="inline-flex items-center gap-1.5">
                     <CategoryIcon category={report.ai_detected_category} />
-                    {CATEGORY_LABELS[report.ai_detected_category]}
+                    {categoryLabel(locale, report.ai_detected_category)}
                   </span>
                 </KeyValue>
-                <KeyValue label="Detected severity">
+                <KeyValue label={copy.detectedSeverity}>
                   <SeverityBadge severity={report.ai_severity ?? report.severity} />
                 </KeyValue>
-                <KeyValue label="Confidence">
+                <KeyValue label={copy.confidence}>
                   {report.ai_confidence != null ? `${Math.round(report.ai_confidence * 100)}%` : '—'}
                 </KeyValue>
               </dl>
             ) : (
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                Automated screening could not be completed on this complaint. A reviewer will inspect the
-                photos manually.
-              </p>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{copy.screeningFailed}</p>
             )}
 
             {report.ai_detected_category && report.ai_detected_category !== report.category && (
               <p className="mt-4 flex items-start gap-2 rounded-lg bg-muted px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
                 <Flag className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
-                The reported category ({CATEGORY_LABELS[report.category]}) differs from what screening
-                detected ({CATEGORY_LABELS[report.ai_detected_category]}). A reviewer makes the final call.
+                {copy.categoryDiff
+                  .replace('{reported}', categoryLabel(locale, report.category))
+                  .replace('{detected}', categoryLabel(locale, report.ai_detected_category))}
               </p>
             )}
 
@@ -442,43 +513,43 @@ export default async function ComplaintDetailPage({
               <ul className="mt-4 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
                 <ScreeningCheck
                   ok={verification.road_scene_detected !== false}
-                  label="Photo shows a road scene"
+                  label={copy.roadScene}
                   detail={
                     verification.road_scene_detected === null
-                      ? 'Not assessed'
+                      ? copy.notAssessed
                       : verification.road_scene_detected
-                        ? 'Confirmed'
-                        : 'Could not confirm a road scene'
+                        ? copy.confirmed
+                        : copy.roadSceneFailed
                   }
                 />
                 <ScreeningCheck
                   ok={!verification.duplicate_detected}
-                  label="Matches existing evidence"
-                  detail={verification.duplicate_detected ? 'Already submitted elsewhere' : 'No match found'}
+                  label={copy.matchesExisting}
+                  detail={verification.duplicate_detected ? copy.alreadySubmitted : copy.noMatch}
                 />
                 <ScreeningCheck
                   ok={!verification.exact_duplicate}
-                  label="Exact file reuse"
-                  detail={verification.exact_duplicate ? 'Identical file already on record' : 'Fresh file'}
+                  label={copy.exactReuse}
+                  detail={verification.exact_duplicate ? copy.identicalFile : copy.freshFile}
                 />
                 <ScreeningCheck
                   ok={verification.metadata_consistent !== false}
-                  label="Capture metadata"
+                  label={copy.captureMetadata}
                   detail={
                     verification.metadata_consistent === null
-                      ? 'Not assessed'
+                      ? copy.notAssessed
                       : verification.metadata_consistent
-                        ? 'Consistent with the report'
-                        : 'Inconsistent with the report'
+                        ? copy.metadataConsistent
+                        : copy.metadataInconsistent
                   }
                 />
               </ul>
             )}
           </SectionCard>
 
-          <SectionCard title="Timeline" description="Public updates from the authority appear here.">
+          <SectionCard title={copy.timelineTitle} description={copy.timelineDesc}>
             {updates.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No updates have been recorded yet.</p>
+              <p className="text-sm text-muted-foreground">{copy.noUpdates}</p>
             ) : (
               <ol className="relative space-y-5 border-l border-border pl-5">
                 {updates.map((update) => (
@@ -492,7 +563,7 @@ export default async function ComplaintDetailPage({
                       <StatusBadge status={update.status} showDot={false} />
                       {!update.is_public && (
                         <Badge variant="outline" className="text-[10px]">
-                          Internal
+                          {copy.internal}
                         </Badge>
                       )}
                     </div>
@@ -513,79 +584,77 @@ export default async function ComplaintDetailPage({
         </div>
 
         <aside className="space-y-5">
-          <SectionCard title="Complaint details">
+          <SectionCard title={copy.detailsTitle}>
             <dl className="grid gap-4">
-              <KeyValue label="Status">
+              <KeyValue label={copy.status}>
                 <StatusBadge status={report.status} />
               </KeyValue>
-              <KeyValue label="Reported severity">
+              <KeyValue label={copy.reportedSeverity}>
                 <SeverityBadge severity={report.severity} />
               </KeyValue>
-              <KeyValue label="Location">
+              <KeyValue label={copy.location}>
                 <span className="tabular">
                   {report.latitude.toFixed(6)}, {report.longitude.toFixed(6)}
                   {report.location_accuracy_m ? ` (±${report.location_accuracy_m} m)` : ''}
                 </span>
               </KeyValue>
-              {report.landmark && <KeyValue label="Landmark">{report.landmark}</KeyValue>}
-              <KeyValue label="Road-owning authority">
+              {report.landmark && <KeyValue label={copy.landmark}>{report.landmark}</KeyValue>}
+              <KeyValue label={copy.authority}>
                 <span className="flex items-start gap-1.5">
                   <Building2 className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span>
-                    {report.authority?.name ?? 'Not identified yet'}
+                    {report.authority?.name ?? copy.notIdentified}
                     {report.department ? ` · ${report.department.name}` : ''}
                   </span>
                 </span>
               </KeyValue>
-              <KeyValue label="Road ownership">
-                {OWNERSHIP_LABELS[report.ownership_status] ?? report.ownership_status}
+              <KeyValue label={copy.ownership}>
+                {dict.app.shared.ownership[report.ownership_status as keyof typeof dict.app.shared.ownership] ??
+                  report.ownership_status}
               </KeyValue>
               {report.segment && (
-                <KeyValue label="Road stretch">
+                <KeyValue label={copy.roadStretch}>
                   {report.segment.name}
                   {report.segment.road_code ? ` (${report.segment.road_code})` : ''}
                 </KeyValue>
               )}
-              <KeyValue label="Visibility">
-                {report.is_public ? 'Shown on the public map' : 'Private — visible only to you and reviewers'}
+              <KeyValue label={copy.visibility}>
+                {report.is_public ? copy.visibilityPublic : copy.visibilityPrivate}
               </KeyValue>
               {resolutionHours !== null && (
-                <KeyValue label="Time to resolution">{formatHours(resolutionHours)}</KeyValue>
+                <KeyValue label={copy.resolutionTime}>{formatHours(resolutionHours)}</KeyValue>
               )}
             </dl>
           </SectionCard>
 
           {duplicate?.canonical && (
-            <SectionCard title="Possible duplicate">
+            <SectionCard title={copy.duplicateTitle}>
               <p className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
                 <Copy className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
                 <span>
-                  An open complaint for the same spot already exists:{' '}
-                  <span className="tabular font-mono font-semibold text-foreground">
-                    {duplicate.canonical.complaint_id}
-                  </span>
+                  {copy.duplicateBody.replace('{id}', duplicate.canonical.complaint_id)}
                   {duplicate.reason ? `. ${duplicate.reason}.` : '.'}
                 </span>
               </p>
             </SectionCard>
           )}
 
-          <SectionCard title="How this gets fixed">
+          <SectionCard title={copy.howTitle}>
             <ol className="space-y-3 text-sm">
               <Step
                 icon={<ShieldCheck className="size-4" aria-hidden="true" />}
-                title="Screening"
-                body="Photos are checked for road scenes, duplicates and metadata consistency."
+                title={copy.stepScreeningTitle}
+                body={copy.stepScreeningBody}
               />
               <Step
                 icon={<Building2 className="size-4" aria-hidden="true" />}
-                title="Routing"
-                body="A reviewer confirms the complaint and assigns it to the authority that owns the road."
+                title={copy.stepRoutingTitle}
+                body={copy.stepRoutingBody}
               />
               <Step
                 icon={<Gavel className="size-4" aria-hidden="true" />}
-                title="Repair & closure"
-                body="You confirm the repair before the complaint is closed."
+                title={copy.stepRepairTitle}
+                body={copy.stepRepairBody}
               />
             </ol>
           </SectionCard>

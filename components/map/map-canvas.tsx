@@ -4,14 +4,14 @@ import 'leaflet/dist/leaflet.css'
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet'
 import { useEffect } from 'react'
 import type { LatLngBoundsExpression } from 'leaflet'
+import { CITY_CENTER, formatDate, type Category } from '@/lib/domain'
 import {
-  CATEGORY_LABELS,
-  CITY_CENTER,
-  SEVERITY_LABELS,
-  formatDate,
-  type Category,
-  type Severity,
-} from '@/lib/domain'
+  categoryLabel,
+  dictionary,
+  severityLabel,
+  statusLabel,
+  type Locale,
+} from '@/lib/i18n'
 import type { PublicMapReport } from '@/lib/types'
 import { SEVERITY_COLORS } from '@/lib/map-colors'
 
@@ -31,7 +31,15 @@ function FitToReports({ reports }: { reports: PublicMapReport[] }) {
   return null
 }
 
-export default function MapCanvas({ reports }: { reports: PublicMapReport[] }) {
+export default function MapCanvas({
+  reports,
+  locale = 'en',
+}: {
+  reports: PublicMapReport[]
+  locale?: Locale
+}) {
+  const copy = dictionary(locale).app.mapCanvas
+
   return (
     <MapContainer
       center={CITY_CENTER}
@@ -66,16 +74,17 @@ export default function MapCanvas({ reports }: { reports: PublicMapReport[] }) {
                   {report.complaint_id}
                 </p>
                 <p className="text-sm font-semibold text-neutral-900">
-                  {CATEGORY_LABELS[report.category as Category] ?? report.category}
+                  {categoryLabel(locale, report.category as Category)}
                 </p>
                 <p className="text-xs text-neutral-600">
-                  {SEVERITY_LABELS[report.severity]} severity · {resolved ? 'Resolved' : report.status.replace(/_/g, ' ')}
+                  {severityLabel(locale, report.severity)} {copy.severitySuffix} ·{' '}
+                  {resolved ? copy.resolved : statusLabel(locale, report.status)}
                 </p>
                 <p className="text-xs text-neutral-600">
-                  {report.address || report.landmark || 'Kanpur'}
+                  {report.address || report.landmark || copy.locationFallback}
                 </p>
                 <p className="text-[11px] text-neutral-500">
-                  {report.authority_name ?? 'Authority pending'} · {formatDate(report.reported_at)}
+                  {report.authority_name ?? copy.authorityPending} · {formatDate(report.reported_at)}
                 </p>
               </div>
             </Popup>

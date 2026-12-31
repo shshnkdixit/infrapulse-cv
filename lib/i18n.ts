@@ -1,4 +1,5 @@
 import type { Category, Priority, ReportStatus, Role, Severity } from '@/lib/domain'
+import { appMessages } from '@/lib/i18n-app'
 
 export type Locale = 'en' | 'hi'
 export const LOCALE_COOKIE = 'ip_lang'
@@ -187,6 +188,7 @@ const en = {
       ctaMap: 'Browse the map',
     },
   },
+  app: appMessages.en,
   status: {
     submitted: 'Submitted',
     ai_verification: 'AI Verification',
@@ -405,6 +407,7 @@ const hi: Dictionary = {
       ctaMap: 'नक्शा देखें',
     },
   },
+  app: appMessages.hi,
   status: {
     submitted: 'दर्ज किया गया',
     ai_verification: 'AI जाँच',

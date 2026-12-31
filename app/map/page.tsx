@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { getSession } from '@/lib/auth'
 import { getPublicMapReports, getPublicStats } from '@/lib/data/public'
+import { getDictionary } from '@/lib/i18n-server'
 import { PublicMap } from '@/components/map/public-map'
 import { NearbyHazards } from '@/components/map/nearby-hazards'
 import { SiteHeader } from '@/components/landing/site-header'
@@ -19,14 +20,16 @@ export const metadata: Metadata = {
 }
 
 export default async function MapPage() {
-  const [session, reports, stats] = await Promise.all([
+  const [session, reports, stats, { locale, dict }] = await Promise.all([
     getSession(),
     getPublicMapReports(),
     getPublicStats(),
+    getDictionary(),
   ])
+  const copy = dict.app.mapPage
 
   return (
-    <div className="flex min-h-svh flex-col bg-background">
+    <div lang={locale} className="flex min-h-svh flex-col bg-background">
       <SiteHeader signedIn={Boolean(session)} />
 
       <main id="main-content" className="flex-1">
@@ -34,21 +37,18 @@ export default async function MapPage() {
           <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
               <p className="text-[11px] font-semibold tracking-[0.18em] text-brand uppercase">
-                Live complaint map
+                {copy.eyebrow}
               </p>
               <h1 className="mt-1.5 font-heading text-2xl font-semibold text-ink sm:text-3xl">
-                See what Kanpur&apos;s roads are telling us
+                {copy.title}
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Every publicly shared complaint is plotted at its reported location. Open a point to see
-                the damage type, severity, the authority responsible and whether the repair is confirmed.
-              </p>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{copy.lead}</p>
             </div>
 
             <dl className="flex flex-wrap gap-x-6 gap-y-2 md:justify-end">
               <div>
                 <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  Public complaints
+                  {copy.publicComplaints}
                 </dt>
                 <dd className="tabular font-heading text-xl font-semibold text-foreground">
                   {stats.total_reports}
@@ -56,7 +56,7 @@ export default async function MapPage() {
               </div>
               <div>
                 <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  Resolved
+                  {copy.resolved}
                 </dt>
                 <dd className="tabular font-heading text-xl font-semibold text-teal">
                   {stats.resolved_reports}
@@ -64,7 +64,7 @@ export default async function MapPage() {
               </div>
               <div>
                 <dt className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-                  Avg. repair time
+                  {copy.avgRepairTime}
                 </dt>
                 <dd className="tabular font-heading text-xl font-semibold text-foreground">
                   {stats.avg_resolution_hours ? formatHours(stats.avg_resolution_hours) : '—'}
@@ -73,19 +73,17 @@ export default async function MapPage() {
             </dl>
           </header>
 
-          <PublicMap reports={reports} />
+          <PublicMap reports={reports} locale={locale} />
 
-          <NearbyHazards />
+          <NearbyHazards locale={locale} />
 
           <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center">
-            <p className="text-sm text-muted-foreground">
-              Missing a hazard you drive past every day? Filing takes about a minute.
-            </p>
+            <p className="text-sm text-muted-foreground">{copy.missing}</p>
             <Link
               href={session ? '/report' : '/signup'}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-ink px-4 text-sm font-semibold text-white transition-colors hover:bg-ink-soft"
             >
-              Report road damage
+              {copy.reportDamage}
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>

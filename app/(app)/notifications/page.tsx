@@ -11,15 +11,19 @@ import {
 } from '@/lib/actions/account'
 import { formatDateTime, timeAgo } from '@/lib/domain'
 import type { AppNotification } from '@/lib/types'
+import { getDictionary } from '@/lib/i18n-server'
 import { cn } from '@/lib/utils'
 
 export const metadata: Metadata = {
   title: 'Notifications',
   description: 'Updates on your road damage complaints in Kanpur.',
+  robots: { index: false, follow: false },
 }
 
 export default async function NotificationsPage() {
   const session = await requireUser('/notifications')
+  const { dict } = await getDictionary()
+  const copy = dict.app.notifications
   const admin = createAdminClient()
 
   const { data } = await admin
@@ -35,15 +39,15 @@ export default async function NotificationsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Inbox"
-        title="Notifications"
-        description="Status changes, authority assignments and repair confirmations for your complaints."
+        eyebrow={copy.eyebrow}
+        title={copy.title}
+        description={copy.description}
         actions={
           unread > 0 ? (
             <form action={markAllNotificationsReadFormAction}>
               <Button type="submit" variant="outline" className="h-10 rounded-lg px-4 text-sm font-semibold">
                 <CheckCheck className="size-4" aria-hidden="true" />
-                Mark all read
+                {copy.markAll}
               </Button>
             </form>
           ) : undefined
@@ -53,11 +57,11 @@ export default async function NotificationsPage() {
       {notifications.length === 0 ? (
         <EmptyState
           icon={Bell}
-          title="No notifications yet"
-          description="When a reviewer verifies your report or an authority picks it up, the update will appear here."
+          title={copy.emptyTitle}
+          description={copy.emptyDesc}
           action={
             <Button asChild className="h-10 rounded-lg px-4 text-sm font-semibold">
-              <Link href="/complaints">View my complaints</Link>
+              <Link href="/complaints">{copy.viewComplaints}</Link>
             </Button>
           }
         />
@@ -88,7 +92,7 @@ export default async function NotificationsPage() {
                     <p className="text-sm font-semibold text-foreground">{item.title}</p>
                     {isUnread && (
                       <span className="rounded-full bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand">
-                        New
+                        {copy.newBadge}
                       </span>
                     )}
                   </div>
@@ -102,7 +106,7 @@ export default async function NotificationsPage() {
                         href={`/complaints/${item.report_id}`}
                         className="inline-flex items-center gap-0.5 font-semibold text-brand hover:underline"
                       >
-                        View complaint
+                        {copy.viewComplaint}
                         <ChevronRight className="size-3.5" aria-hidden="true" />
                       </Link>
                     )}
@@ -113,7 +117,7 @@ export default async function NotificationsPage() {
                   <form action={markNotificationReadFormAction.bind(null, item.id)}>
                     <button
                       type="submit"
-                      aria-label={`Mark "${item.title}" as read`}
+                      aria-label={copy.markReadAria.replace('{title}', item.title)}
                       className="inline-flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:border-brand/40 hover:text-brand"
                     >
                       <Check className="size-4" aria-hidden="true" />
