@@ -79,12 +79,29 @@ class DriveModeService : Service(), SensorEventListener, LocationListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // A service started with startForegroundService() must call
+        // startForeground() within a few seconds on Android 12+, even when the
+        // request is going to be refused or is only a pause/stop command.
+        ensureForeground()
         when (intent?.action) {
             ACTION_START -> startDriveMode()
             ACTION_PAUSE -> pauseDriveMode()
             ACTION_STOP -> stopDriveMode()
         }
         return START_NOT_STICKY
+    }
+
+    private var inForeground = false
+
+    private fun ensureForeground() {
+        if (inForeground) return
+        val notification = buildNotification("Drive Mode", "Checking Drive Mode requirements…")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        inForeground = true
     }
 
     private fun startDriveMode() {
@@ -102,12 +119,8 @@ class DriveModeService : Service(), SensorEventListener, LocationListener {
             return
         }
 
-        val notification = buildNotification("Drive Mode is monitoring the road", "Events are classified on-device; you can stop at any time.")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        ensureForeground()
+        updateNotification("Drive Mode is monitoring the road", "Events are classified on-device; you can stop at any time.")
 
         if (running) return
         running = true
@@ -156,6 +169,8 @@ class DriveModeService : Service(), SensorEventListener, LocationListener {
 
     private fun stopDriveMode() {
         if (!running) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            inForeground = false
             stopSelf()
             return
         }
@@ -172,6 +187,7 @@ class DriveModeService : Service(), SensorEventListener, LocationListener {
         }
         broadcastState("Stopped — queued events will sync when online")
         stopForeground(STOP_FOREGROUND_REMOVE)
+        inForeground = false
         stopSelf()
     }
 

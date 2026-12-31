@@ -111,14 +111,14 @@ export function Hero({ stats }: { stats: PublicStats | null }) {
 
             <div className="absolute inset-x-4 bottom-4 rounded-xl border border-white/15 bg-ink/70 p-4 backdrop-blur-md sm:inset-x-5 sm:bottom-5">
               <div className="flex items-center justify-between gap-3">
-                <p className="font-mono text-[11px] tracking-wide text-white/70">IP-KNP-000241</p>
+                <p className="font-mono text-[11px] tracking-wide text-white/70">COMPLAINT LIFECYCLE</p>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-teal/20 px-2 py-0.5 text-[11px] font-medium text-teal-100 ring-1 ring-teal/40 ring-inset">
                   <BadgeCheck className="size-3" aria-hidden="true" />
-                  AI verified
+                  Citizen confirmed
                 </span>
               </div>
               <p className="mt-2 text-sm font-semibold text-white">
-                Pothole · Naveen Market, Mall Road
+                From a photo on the street to a confirmed repair
               </p>
               <ol className="mt-3 flex items-center gap-1.5" aria-label="Complaint progress">
                 {['Submitted', 'AI check', 'Reviewed', 'Assigned', 'Repair', 'Resolved'].map(
@@ -141,8 +141,8 @@ export function Hero({ stats }: { stats: PublicStats | null }) {
               <ScanLine className="size-4" aria-hidden="true" />
             </span>
             <div className="leading-tight">
-              <p className="text-xs font-semibold text-foreground">Damage detected</p>
-              <p className="text-[11px] text-muted-foreground">pothole · 0.93 confidence</p>
+              <p className="text-xs font-semibold text-foreground">Automated screening</p>
+              <p className="text-[11px] text-muted-foreground">road scene · duplicates · metadata</p>
             </div>
           </div>
         </div>

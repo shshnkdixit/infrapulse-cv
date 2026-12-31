@@ -88,7 +88,14 @@ export default async function ComplaintsPage({
     query = query.in('status', FILTER_STATUSES[filter])
   }
 
-  const { data: reportRows } = await query
+  const [{ data: reportRows }, { count: awaitingCount }] = await Promise.all([
+    query,
+    admin
+      .from('road_reports')
+      .select('id', { count: 'exact', head: true })
+      .eq('reporter_id', session.id)
+      .eq('status', 'awaiting_confirmation'),
+  ])
   const reports = (reportRows ?? []) as unknown as Row[]
 
   const thumbnailByReport = new Map<string, string>()
@@ -124,7 +131,7 @@ export default async function ComplaintsPage({
   }
 
   const counts = {
-    needsAction: reports.filter((report) => report.status === 'awaiting_confirmation').length,
+    needsAction: awaitingCount ?? 0,
   }
 
   return (

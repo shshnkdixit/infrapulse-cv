@@ -25,7 +25,8 @@ app = FastAPI(
 
 
 def _read_upload(upload: UploadFile) -> bytes:
-    if upload.content_type not in settings.allowed_media_types:
+    media_type = (upload.content_type or "").split(";")[0].strip().lower()
+    if media_type not in settings.allowed_media_types:
         raise HTTPException(status_code=415, detail=f"Unsupported media type: {upload.content_type}")
     data = upload.file.read(settings.max_upload_bytes + 1)
     if len(data) == 0:

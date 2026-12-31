@@ -1,16 +1,37 @@
 # Testing guide
 
-## Checks run in this environment
+## Automated unit tests
+
+```bash
+pnpm test          # vitest run — 51 tests across 5 files
+pnpm typecheck     # tsc --noEmit
+pnpm build         # next build (type checking enabled)
+```
+
+| File | Covers |
+| --- | --- |
+| `tests/verify.test.ts` | Anti-fake scoring: exact/near duplicates, timestamp + GPS checks, AI-generator metadata flag (advisory), sensor/community corroboration, clamping |
+| `tests/routing.test.ts` | Segment distance, corridor matching, verified vs ambiguous vs unverified ownership routing |
+| `tests/validation.test.ts` | Complaint, signup and privileged-action Zod schemas; evidence file magic-byte validation |
+| `tests/sensor-pipeline.test.ts` | Drive Mode event verification rules (reject / review / pending / corroborated) and perceptual-hash matching |
+| `tests/domain.test.ts` | Role helpers, reviewer status-transition guard, admin-only status lists, status metadata |
+
+## Checks run in this environment (audit pass, 2026-12-31)
 
 | Check | Command | Result |
 | --- | --- | --- |
-| TypeScript | `pnpm exec tsc --noEmit` | Passes |
-| Migrations | `node scripts/db-migrate.mjs` | 4 migrations applied idempotently |
-| Public routes | `curl` `/`, `/login`, `/map`, `/transparency` | 200 |
-| Auth guard | `curl` `/dashboard`, `/report`, `/admin` | 307 → `/login?next=…` |
-| Suspicious routes | `/admin/authenticity`, `/admin/ownership`, `/admin/repairs`, `/admin/sensors`, `/admin/analytics`, `/contractor` | Redirect to `/login` when signed out; render when signed in with the right role |
+| TypeScript | `pnpm typecheck` | Passes |
+| Unit tests | `pnpm test` | 51 passed |
+| Production build | `pnpm build` | Passes, types no longer skipped |
+| Migrations | `node scripts/db-migrate.mjs` | 5 migrations applied; 0005 applied non-destructively (RLS on `schema_migrations`, view grants reduced to SELECT) |
+| Public routes | `curl` `/`, `/map`, `/transparency`, `/login`, `/signup`, `/auth/error`, `/forgot-password`, `/reset-password` | 200 |
+| Auth guard | `curl` `/dashboard`, `/report`, `/admin`, `/contractor`, `/complaints`, `/profile`, `/notifications` | 307 → `/login?next=…` |
+| Response headers | `curl -I /` | `X-Content-Type-Options`, `Referrer-Policy`, `HSTS`, `X-Frame-Options`, `Permissions-Policy`, report-only CSP present |
 | Sensor API | `POST /api/sensor/events` without token | 401 `unauthorized` |
-| Cron route | `GET /api/cron/sla` without secret | 401 `unauthorized` |
+| Cron route | `GET /api/cron/sla` without secret | 503 `cron_not_configured` (fails closed) |
+| Cron spoof | `GET /api/cron/sla` with `x-vercel-cron: 1` only | 503 — header alone is not accepted |
+| Hazards API | `GET /api/hazards/nearby?lat=abc&lng=1` | 400 `valid_lat_lng_required` |
+| Browser smoke | `agent-browser` on landing, map, transparency, `/auth/error`, login at 1280×800 and 390×844 | Rendered, no console errors |
 
 ## Manual test script (after sign-in)
 
@@ -19,7 +40,7 @@
 3. **Duplicate detection** — submit the same photo again (another account or complaint): `exact_duplicate` and a suspicion flag.
 4. **Authenticity review** — Admin → Authenticity: inspect the risk score, reasons and signals; use "Clear for normal handling".
 5. **Ownership queue** — Admin → Ownership: choose an authority, tick "also mark segment verified", resolve. Complaint moves to `authority_assigned`.
-6. **Repairs** — Admin → Repairs: add a contractor (email matching an existing user), link the login, create a task. Sign in as that contractor: `/contractor` → accept → start → upload a **before** and an **after** photo → submit completion. Complaint moves to `awaiting_confirmation`; the reporter gets a notification. Confirm on the complaint page → `resolved`; or dispute → `reopened`.
+6. **Repairs** — Admin → Repairs: add a contractor (email matching an existing user), link the login, create a task. Sign in as that contractor: `/contractor` → accept → start → upload a **before** and an **after** photo (both are required) → submit completion. Complaint moves to `awaiting_confirmation`; the reporter gets a notification. Confirm on the complaint page → `resolved`; or dispute → `reopened`.
 7. **Comparison review** — Admin → Repairs shows the before/after comparison; record a verdict.
 8. **Sensor API** — sign in, get the access token, POST a batch:
    ```bash
@@ -37,7 +58,8 @@
 
 ## Not verified here
 
+- Authenticated browser flows (sign up → submit complaint → review → assign → repair → confirm). The Supabase project has **0 users and 0 complaints**; creating a test account would make the first sign-up the production `super_admin`, so these flows were verified by code review + unit tests only. Run the manual script above with a real account.
 - Android build/run (no JDK/Android SDK in this sandbox).
 - AI service runtime with real weights (none trained; Python syntax only checked by construction).
-- Email/SMS/push delivery (no provider connected).
-- Production `next build` (run `pnpm build` in CI).
+- Email/SMS/push delivery (no provider connected, no Resend/Twilio/FCM keys).
+- Cron route executed end-to-end (needs `CRON_SECRET` set in the Vercel project).

@@ -4,7 +4,7 @@ import { PageHeader, SectionCard, StatCard } from '@/components/layout-kit'
 import { RunSlaButton } from '@/components/admin/ops-controls'
 import { requireStaff } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { CATEGORY_LABELS, formatHours, type Category } from '@/lib/domain'
+import { CATEGORY_LABELS, formatHours, isAdminRole, type Category } from '@/lib/domain'
 
 export const metadata: Metadata = {
   title: 'Analytics & risk scoring',
@@ -47,7 +47,8 @@ function hoursBetween(from: string, to: string | null) {
 }
 
 export default async function AnalyticsPage() {
-  await requireStaff('/admin/analytics')
+  const session = await requireStaff('/admin/analytics')
+  const canRunSla = isAdminRole(session.profile.role)
   const admin = createAdminClient()
 
   const [reportsResult, scoresResult, sensorResult, policyResult, escalationResult] = await Promise.all([
@@ -160,7 +161,7 @@ export default async function AnalyticsPage() {
         eyebrow="Analytics"
         title="Performance, hotspots & risk"
         description="Computed live from complaint, verification, escalation and sensor records. Priority scores are configurable heuristics — not a guarantee that a prediction is correct."
-        actions={<RunSlaButton />}
+        actions={canRunSla ? <RunSlaButton /> : undefined}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

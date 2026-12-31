@@ -50,15 +50,19 @@ type Row = {
   authority: { name: string; code: string | null } | null
 }
 
+const PAGE_SIZE = 40
+
 export default async function AdminComplaintsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; q?: string }>
+  searchParams: Promise<{ view?: string; q?: string; page?: string }>
 }) {
   await requireStaff('/admin/complaints')
   const params = await searchParams
   const view: ViewKey = VIEWS.some((item) => item.key === params.view) ? (params.view as ViewKey) : 'review'
   const search = (params.q ?? '').trim().replace(/[^a-zA-Z0-9\s-]/g, '').slice(0, 60)
+  const requestedPage = Number(params.page)
+  const page = Number.isFinite(requestedPage) && requestedPage >= 1 ? Math.floor(requestedPage) : 1
 
   const admin = createAdminClient()
   const activeView = VIEWS.find((item) => item.key === view) ?? VIEWS[0]
@@ -67,9 +71,10 @@ export default async function AdminComplaintsPage({
     .from('road_reports')
     .select(
       'id, complaint_id, category, severity, status, address, landmark, reported_at, is_suspicious, authority:authorities(name, code)',
+      { count: 'exact' },
     )
     .order('reported_at', { ascending: false })
-    .limit(100)
+    .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1)
 
   if (activeView.statuses.length > 0) {
     query = query.in('status', activeView.statuses)
@@ -90,15 +95,19 @@ export default async function AdminComplaintsPage({
   ])
 
   const reports = (reportsResult.data ?? []) as unknown as Row[]
+  const matching = reportsResult.count ?? reports.length
+  const totalPages = Math.max(1, Math.ceil(matching / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
   const counts = new Map<string, number>()
   VIEWS.filter((item) => item.key !== 'all').forEach((item, index) => {
     counts.set(item.key, countResults[index]?.count ?? 0)
   })
 
-  const buildHref = (nextView: ViewKey) => {
+  const buildHref = (nextView: ViewKey, nextPage = 1) => {
     const query = new URLSearchParams()
     if (nextView !== 'review') query.set('view', nextView)
     if (search) query.set('q', search)
+    if (nextPage > 1) query.set('page', String(nextPage))
     const qs = query.toString()
     return qs ? `/admin/complaints?${qs}` : '/admin/complaints'
   }
@@ -235,6 +244,28 @@ export default async function AdminComplaintsPage({
             </li>
           ))}
         </ul>
+      )}
+
+      {matching > PAGE_SIZE && (
+        <nav aria-label="Complaint queue pages" className="flex items-center justify-between gap-3 text-sm">
+          {safePage > 1 ? (
+            <Link href={buildHref(view, safePage - 1)} className="font-semibold text-brand hover:underline">
+              ← Newer
+            </Link>
+          ) : (
+            <span />
+          )}
+          <span className="text-xs text-muted-foreground">
+            Page {safePage} of {totalPages} · {matching} complaint{matching === 1 ? '' : 's'}
+          </span>
+          {safePage < totalPages ? (
+            <Link href={buildHref(view, safePage + 1)} className="font-semibold text-brand hover:underline">
+              Older →
+            </Link>
+          ) : (
+            <span />
+          )}
+        </nav>
       )}
     </div>
   )

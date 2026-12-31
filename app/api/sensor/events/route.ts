@@ -61,6 +61,15 @@ async function authenticate(request: Request) {
   )
   const { data, error } = await supabase.auth.getUser(token)
   if (error || !data.user) return null
+
+  // A disabled account keeps a valid JWT until it expires; check the profile.
+  const { data: profile } = await supabase
+    .from('user_profiles')
+    .select('is_active')
+    .eq('id', data.user.id)
+    .maybeSingle()
+  if (profile && profile.is_active === false) return null
+
   return data.user
 }
 
@@ -125,22 +134,37 @@ export async function POST(request: Request) {
 
   let sessionId: string | null = null
   if (payload.session) {
-    const { data: session } = await admin
+    // client_session_id is unique per row, so never upsert it blindly: a client
+    // could otherwise overwrite another user's session record.
+    const { data: existingSession } = await admin
       .from('sensor_sessions')
-      .upsert(
-        {
+      .select('id, user_id, device_id')
+      .eq('client_session_id', payload.session.client_session_id)
+      .maybeSingle()
+
+    if (existingSession) {
+      if (existingSession.user_id === user.id && existingSession.device_id === device.id) {
+        await admin
+          .from('sensor_sessions')
+          .update({ ended_at: payload.session.ended_at ?? null, status: payload.session.status })
+          .eq('id', existingSession.id)
+        sessionId = existingSession.id
+      }
+    } else {
+      const { data: createdSession } = await admin
+        .from('sensor_sessions')
+        .insert({
           device_id: device.id,
           user_id: user.id,
           client_session_id: payload.session.client_session_id,
           started_at: payload.session.started_at,
           ended_at: payload.session.ended_at ?? null,
           status: payload.session.status,
-        },
-        { onConflict: 'client_session_id' },
-      )
-      .select('id')
-      .single()
-    sessionId = session?.id ?? null
+        })
+        .select('id')
+        .single()
+      sessionId = createdSession?.id ?? null
+    }
   }
 
   const accepted: { client_event_id: string; verification_status: string; verification_reason: string | null }[] = []

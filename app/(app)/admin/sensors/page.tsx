@@ -25,7 +25,7 @@ export default async function SensorsPage() {
   await requireStaff('/admin/sensors')
   const admin = createAdminClient()
 
-  const [eventsResult, devicesResult, countsResult, aiHealth] = await Promise.all([
+  const [eventsResult, devicesResult, eventsCountResult, countsResult, aiHealth] = await Promise.all([
     admin
       .from('sensor_events')
       .select(
@@ -34,6 +34,7 @@ export default async function SensorsPage() {
       .order('detected_at', { ascending: false })
       .limit(60),
     admin.from('sensor_devices').select('id', { count: 'exact', head: true }),
+    admin.from('sensor_events').select('id', { count: 'exact', head: true }),
     admin.from('sensor_events').select('verification_status'),
     getAiServiceHealth(),
   ])
@@ -70,7 +71,7 @@ export default async function SensorsPage() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Registered devices" value={devicesResult.count ?? 0} icon={Smartphone} tone="brand" />
-        <StatCard label="Events total" value={(countsResult.data ?? []).length} icon={RadioTower} />
+        <StatCard label="Events total" value={eventsCountResult.count ?? 0} icon={RadioTower} />
         <StatCard label="Corroborated" value={counts.corroborated ?? 0} hint="Eligible for promotion" tone="teal" />
         <StatCard label="Awaiting review" value={counts.review_required ?? 0} hint="Unknown or moderate-confidence signals" tone="warning" />
       </div>

@@ -2,7 +2,6 @@ import { z } from 'zod'
 import {
   CATEGORIES,
   EVIDENCE_MIME_TYPES,
-  LIFECYCLE,
   MAX_EVIDENCE_BYTES,
   PRIORITIES,
   SEVERITIES,
@@ -247,15 +246,84 @@ export async function validateEvidenceFile(file: File): Promise<EvidenceCheck> {
 
 export const TERMINAL_STATUSES = ['resolved', 'rejected', 'duplicate'] as const
 
-export function canReviewerSetStatus(from: string, to: string) {
-  if (from === to) return false
-  if (to === 'duplicate') return true
-  if (to === 'reopened') return ['resolved', 'rejected', 'duplicate', 'awaiting_confirmation'].includes(from)
-  if (LIFECYCLE.includes(to as (typeof LIFECYCLE)[number])) {
-    const fromIndex = LIFECYCLE.indexOf(from as (typeof LIFECYCLE)[number])
-    const toIndex = LIFECYCLE.indexOf(to as (typeof LIFECYCLE)[number])
-    if (fromIndex === -1) return true
-    return toIndex > fromIndex
-  }
-  return true
-}
+export { canReviewerSetStatus } from '@/lib/domain'
+
+/* ----------------------------------------------------- privileged actions */
+
+export const reviewComplaintSchema = z.object({
+  reportId: uuid,
+  status: z.enum(STATUSES),
+  title: z
+    .string()
+    .trim()
+    .min(3, 'Add a short headline')
+    .max(120, 'Headline must be 120 characters or fewer'),
+  description: z.string().trim().max(1200, 'Details must be 1200 characters or fewer').optional(),
+  isPublic: z.boolean().optional(),
+})
+
+export const assignComplaintInputSchema = z.object({
+  reportId: uuid,
+  authorityId: uuid,
+  departmentId: uuid.nullable().optional().or(z.literal('')),
+  note: z.string().trim().max(500, 'Note must be 500 characters or fewer').optional().or(z.literal('')),
+})
+
+export const resolveOwnershipInputSchema = z.object({
+  queueId: uuid,
+  authorityId: uuid,
+  departmentId: uuid.nullable().optional().or(z.literal('')),
+  confirmSegmentOwnership: z.boolean().optional(),
+  note: z.string().trim().max(500, 'Note must be 500 characters or fewer').optional().or(z.literal('')),
+})
+
+export const createContractorInputSchema = z.object({
+  companyName: z.string().trim().min(2, 'Enter the contractor company name').max(140),
+  contactPerson: z.string().trim().max(80).optional().or(z.literal('')),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number')
+    .optional()
+    .or(z.literal('')),
+  email: z.string().trim().email('Enter a valid email').optional().or(z.literal('')),
+  authorityId: uuid.nullable().optional().or(z.literal('')),
+  registrationNo: z.string().trim().max(60).optional().or(z.literal('')),
+})
+
+export const createRepairTaskInputSchema = z.object({
+  reportId: uuid,
+  contractorId: uuid.nullable().optional().or(z.literal('')),
+  title: z.string().trim().min(3, 'Add a short task title').max(160),
+  description: z.string().trim().max(1000).optional().or(z.literal('')),
+  priority: z.enum(PRIORITIES).optional(),
+  dueAt: z.string().datetime({ offset: true }).nullable().optional(),
+  costEstimate: z.number().min(0, 'Cost cannot be negative').max(1_000_000_000).nullable().optional(),
+})
+
+export const uploadRepairEvidenceSchema = z.object({
+  taskId: uuid,
+  phase: z.enum(['before', 'progress', 'after']),
+  note: z.string().trim().max(500).optional().or(z.literal('')),
+})
+
+export const completeRepairTaskSchema = z.object({
+  taskId: uuid,
+  note: z.string().trim().max(1000).optional().or(z.literal('')),
+})
+
+export const comparisonReviewSchema = z.object({
+  comparisonId: uuid,
+  verdict: z.enum(['verified', 'inconclusive', 'failed']),
+  note: z.string().trim().max(500).optional().or(z.literal('')),
+})
+
+export const clearSuspicionSchema = z.object({
+  reportId: uuid,
+  note: z.string().trim().max(500).optional().or(z.literal('')),
+})
+
+export const linkContractorSchema = z.object({
+  contractorId: uuid,
+  userEmail: emailSchema,
+})

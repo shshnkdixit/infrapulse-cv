@@ -132,18 +132,17 @@ export default async function AdminAuditPage({
                       </p>
                     </td>
                     <td className="px-4 py-3 text-xs">
-                      {row.report?.complaint_id ? (
+                      {row.report?.complaint_id && row.entity_type === 'road_report' && row.entity_id ? (
                         <Link
-                          href={`/admin/complaints/${row.entity_id && row.entity_type === 'road_report' ? row.entity_id : ''}`}
-                          className={cn(
-                            'font-mono font-semibold',
-                            row.entity_type === 'road_report'
-                              ? 'text-brand hover:underline'
-                              : 'text-muted-foreground',
-                          )}
+                          href={`/admin/complaints/${row.entity_id}`}
+                          className="font-mono font-semibold text-brand hover:underline"
                         >
                           {row.report.complaint_id}
                         </Link>
+                      ) : row.report?.complaint_id ? (
+                        <span className="font-mono font-semibold text-muted-foreground">
+                          {row.report.complaint_id}
+                        </span>
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

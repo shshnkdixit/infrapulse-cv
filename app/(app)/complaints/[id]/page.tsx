@@ -21,7 +21,7 @@ import { SeverityBadge, StatusBadge } from '@/components/status-badge'
 import { CategoryIcon } from '@/components/category-icon'
 import { KeyValue, SectionCard } from '@/components/layout-kit'
 import { ResolutionConfirm } from '@/components/complaints/resolution-confirm'
-import { getSession } from '@/lib/auth'
+import { getContractorProfile, getSession } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   AI_STATUS_LABELS,
@@ -149,7 +149,25 @@ export default async function ComplaintDetailPage({
 
   const isOwner = report.reporter_id === session.id
   const isStaff = isStaffRole(session.profile.role)
-  const isPrivileged = isOwner || isStaff || session.profile.role === 'contractor'
+
+  // Contractors only see complaints they have a repair task for — not every
+  // complaint in the city, and never private reports or internal notes.
+  let isAssignedContractor = false
+  if (!isOwner && !isStaff && session.profile.role === 'contractor') {
+    const contractorProfile = await getContractorProfile(session)
+    if (contractorProfile) {
+      const { data: assignedTask } = await admin
+        .from('repair_tasks')
+        .select('id')
+        .eq('report_id', id)
+        .eq('contractor_id', contractorProfile.id)
+        .limit(1)
+        .maybeSingle()
+      isAssignedContractor = Boolean(assignedTask)
+    }
+  }
+
+  const isPrivileged = isOwner || isStaff || isAssignedContractor
 
   if (!isPrivileged && !report.is_public) notFound()
 

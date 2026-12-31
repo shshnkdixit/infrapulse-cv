@@ -39,10 +39,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             )
             for (event in pending) {
                 val result = outcome.results[event.clientEventId]
-                if (result != null) {
-                    dao.markSynced(event.clientEventId, result.first, result.second)
-                } else if (outcome.duplicates > 0) {
-                    dao.markSynced(event.clientEventId, "duplicate", "Already stored on an earlier sync")
+                val rejection = outcome.rejected[event.clientEventId]
+                when {
+                    result != null -> dao.markSynced(event.clientEventId, result.first, result.second)
+                    rejection != null -> dao.markSynced(event.clientEventId, "rejected", rejection)
+                    // Not in results and not rejected: the server already stored
+                    // this client_event_id on an earlier sync.
+                    else -> dao.markSynced(event.clientEventId, "duplicate", "Already stored on an earlier sync")
                 }
             }
             dao.pruneSyncedBefore(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
