@@ -22,6 +22,22 @@ async function getOrigin() {
   return `${proto}://${host}`
 }
 
+const GENERIC_AUTH_ERROR = 'Could not create the account. Try again.'
+
+function friendlyAuthError(message: string | undefined) {
+  const text = (message ?? '').toLowerCase()
+  if (text.includes('rate limit') || text.includes('too many')) {
+    return 'Too many sign-up attempts right now. Wait a few minutes and try again.'
+  }
+  if (text.includes('already') && (text.includes('registered') || text.includes('exists'))) {
+    return 'An account with this email already exists. Sign in instead.'
+  }
+  if (text.includes('email') && (text.includes('invalid') || text.includes('validate'))) {
+    return 'Enter a valid email address.'
+  }
+  return GENERIC_AUTH_ERROR
+}
+
 export async function signInAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = signInSchema.safeParse({
     email: formData.get('email'),
@@ -76,7 +92,7 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
   })
 
   if (error) {
-    return fail(error.message || 'Could not create the account. Try again.')
+    return fail(friendlyAuthError(error.message))
   }
 
   if (!data.session) {
