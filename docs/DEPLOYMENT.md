@@ -1,0 +1,42 @@
+# Deployment guide
+
+## Web app (Next.js on Vercel)
+
+1. Push the branch and open a Pull Request; Vercel creates a Preview deployment.
+2. Confirm the Supabase integration env vars (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) exist for the environment.
+3. Add optional vars: `AI_SERVICE_URL`, `CRON_SECRET`.
+4. Run migrations against the target database once:
+   ```bash
+   set -a && . ./.env.development.local && set +a
+   node scripts/db-migrate.mjs
+   ```
+5. Add a Vercel Cron (or external scheduler with `Authorization: Bearer $CRON_SECRET`) for `GET /api/cron/sla` — hourly is a sensible default.
+6. First user to sign up becomes `super_admin` (bootstrap). Use Admin → Users & roles to grant roles afterwards.
+
+### Storage
+
+The `report-evidence` bucket is private (10 MB limit, JPEG/PNG/WebP/HEIC). Evidence is served via short-lived signed URLs generated server-side.
+
+## AI service
+
+```bash
+cd ai-service
+docker build -t infrapulse-ai .
+docker run -p 8000:8000 -v "$PWD/models:/srv/models" infrapulse-ai
+```
+
+Deploy the container to any host that can run Python 3.12 (GPU optional). Set `MODEL_WEIGHTS` to the weights path inside the container and mount `models/`. Point `AI_SERVICE_URL` in Vercel at the public HTTPS URL. Keep `/predict` behind your own network controls if the host is public; it has no built-in auth.
+
+## Android
+
+See [android/README.md](../android/README.md). The app needs the deployed web URL and the Supabase anon key at build time.
+
+## Security checklist
+
+- Service-role key never shipped to the client.
+- RLS enabled on every table; anon has no access to private tables.
+- `report-evidence` bucket is private.
+- All server actions authorise against the session role (`requireUser` / `requireStaff` / `requireAdmin` / `requireContractor`).
+- Privileged profile fields (`role`, `is_active`) cannot be changed by anon/authenticated via the API (trigger guard).
+- Cron routes require a secret or Vercel cron header.
+- Sensor and hazards endpoints rate-limited; consider distributed limiting at scale.

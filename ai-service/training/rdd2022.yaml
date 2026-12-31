@@ -1,0 +1,22 @@
+# Ultralytics dataset config template for RDD2022 (Road Damage Dataset).
+#
+# 1. Download RDD2022 from the official distribution (https://github.com/sekilab/RoadDamageDetector)
+#    and review its licence before use. The India subset ships YOLO-format labels.
+# 2. Extract it so the folders below exist, then adjust `path` to your local copy.
+#
+# Class order must match the label indices in your converted labels:
+#   0 D00 longitudinal crack, 1 D10 transverse crack, 2 D20 alligator crack,
+#   3 D40 pothole, 4 D43 white line blur, 5 D44 crosswalk blur
+
+path: ../datasets/rdd2022-india
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: D00
+  1: D10
+  2: D20
+  3: D40
+  4: D43
+  5: D44

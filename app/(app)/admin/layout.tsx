@@ -8,6 +8,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const tabs: AdminTab[] = [
     { href: '/admin', label: 'Overview' },
     { href: '/admin/complaints', label: 'Complaint queue' },
+    { href: '/admin/authenticity', label: 'Authenticity' },
+    { href: '/admin/ownership', label: 'Ownership' },
+    { href: '/admin/repairs', label: 'Repairs' },
+    { href: '/admin/sensors', label: 'Sensors & AI' },
+    { href: '/admin/analytics', label: 'Analytics' },
     { href: '/admin/authorities', label: 'Authorities' },
   ]
 

@@ -6,8 +6,11 @@ import { getSession, requireUser } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { reportSchema, validateEvidenceFile } from '@/lib/validation'
-import { analyzeDamagePhoto, type DamageAnalysis } from '@/lib/ai/detect'
+import type { DamageAnalysis } from '@/lib/ai/detect'
+import { analyzeEvidencePhoto } from '@/lib/ai/analyze'
 import { assessEvidence } from '@/lib/ai/verify'
+import { nearestHash } from '@/lib/ai/phash'
+import { routeReportLocation } from '@/lib/routing'
 import { fail, firstError, type FormState } from '@/lib/forms'
 import { bboxDelta, haversineMeters } from '@/lib/geo'
 import { CATEGORY_LABELS, CITY, SEVERITY_LABELS } from '@/lib/domain'
@@ -105,31 +108,19 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   const { latitude, longitude } = parsed.data
   const reportedAtIso = new Date().toISOString()
 
-  // Resolve road ownership from the road segment the citizen picked.
-  let authorityId: string | null = null
-  let departmentId: string | null = null
-  let zoneId: string | null = null
-  let ownershipStatus: 'unverified' | 'verified' | 'ambiguous' = 'unverified'
-  let roadSegmentId: string | null = parsed.data.roadSegmentId || null
-
-  if (roadSegmentId) {
-    const { data: segment } = await admin
-      .from('road_segments')
-      .select('id, authority_id, department_id, maintenance_zone_id, ownership_verified')
-      .eq('id', roadSegmentId)
-      .maybeSingle()
-
-    if (!segment) {
-      roadSegmentId = null
-    } else {
-      authorityId = segment.authority_id ?? null
-      departmentId = (segment as { department_id: string | null }).department_id ?? null
-      zoneId = (segment as { maintenance_zone_id: string | null }).maintenance_zone_id ?? null
-      ownershipStatus = (segment as { ownership_verified: boolean }).ownership_verified
-        ? 'verified'
-        : 'unverified'
-    }
-  }
+  // Resolve road ownership from recorded GIS segments only.
+  const ownership = await routeReportLocation(admin, {
+    latitude,
+    longitude,
+    roadSegmentId: parsed.data.roadSegmentId || null,
+  })
+  const {
+    segmentId: roadSegmentId,
+    authorityId,
+    departmentId,
+    zoneId,
+    ownershipStatus,
+  } = ownership
 
   // Exact-duplicate photo detection across the whole evidence archive.
   const hashes = prepared.map((item) => item.sha256)
@@ -242,19 +233,59 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
     evidenceRows.push({ id: evidence.id as string, file: item })
   }
 
-  const analyses = await Promise.all(
+  // Evidence archive for perceptual near-duplicate matching (recent 1500 hashes).
+  const { data: archivedHashes } = await admin
+    .from('image_verification_results')
+    .select('perceptual_hash, evidence_id, report_id')
+    .not('perceptual_hash', 'is', null)
+    .order('processed_at', { ascending: false })
+    .limit(1500)
+
+  const hashArchive = ((archivedHashes ?? []) as {
+    perceptual_hash: string
+    evidence_id: string | null
+    report_id: string | null
+  }[]).map((row) => ({ hash: row.perceptual_hash, evidenceId: row.evidence_id, reportId: row.report_id }))
+
+  // Independent Drive Mode sensor events near this spot in the last 30 days.
+  const { data: sensorNearby } = await admin
+    .from('sensor_events')
+    .select('id, latitude, longitude')
+    .in('verification_status', ['pending', 'corroborated', 'review_required'])
+    .gte('detected_at', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString())
+    .gte('latitude', latitude - latDelta)
+    .lte('latitude', latitude + latDelta)
+    .gte('longitude', longitude - lngDelta)
+    .lte('longitude', longitude + lngDelta)
+    .limit(50)
+
+  const sensorCorroborationCount = ((sensorNearby ?? []) as { latitude: number; longitude: number }[]).filter(
+    (row) => haversineMeters(latitude, longitude, row.latitude, row.longitude) <= 100,
+  ).length
+
+  // Other open complaints for the same damage nearby (the new report is not inserted yet).
+  const communityCorroborationCount = ((nearby ?? []) as {
+    latitude: number
+    longitude: number
+  }[]).filter((row) => haversineMeters(latitude, longitude, row.latitude, row.longitude) <= DUPLICATE_REPORT_RADIUS_M).length
+
+  const photoAnalyses = await Promise.all(
     evidenceRows.map(({ file }) =>
-      analyzeDamagePhoto({ bytes: new Uint8Array(file.buffer), mediaType: file.mime }),
+      analyzeEvidencePhoto({
+        bytes: new Uint8Array(file.buffer),
+        mediaType: file.mime,
+        fileName: file.file.name,
+      }),
     ),
   )
+  const analyses = photoAnalyses.map((item) => item.analysis)
 
-  let aiConfigured = false
+  let aiConfigured = photoAnalyses.some((item) => item.ran)
   let primaryAnalysis: DamageAnalysis | null = null
   let primaryRowIndex = 0
 
   analyses.forEach((analysis, index) => {
     if (!analysis) return
-    aiConfigured = true
     if (
       !primaryAnalysis ||
       (!primaryAnalysis.damage_visible && analysis.damage_visible) ||
@@ -276,11 +307,14 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   for (let index = 0; index < evidenceRows.length; index += 1) {
     const { id: evidenceId, file } = evidenceRows[index]
     const analysis = analyses[index]
+    const photo = photoAnalyses[index]
     const duplicate = duplicateByHash.get(file.sha256) ?? null
     const gpsProvided = typeof file.meta.gpsLat === 'number' && typeof file.meta.gpsLng === 'number'
     const gpsDistance = gpsProvided
       ? haversineMeters(latitude, longitude, file.meta.gpsLat as number, file.meta.gpsLng as number)
       : null
+    const perceptualHash = photo?.perceptualHash ?? null
+    const nearDuplicate = perceptualHash ? nearestHash(perceptualHash, hashArchive) : null
 
     const assessment = assessEvidence({
       analysis,
@@ -291,6 +325,10 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
       reportedAt: reportedAtIso,
       hasCoordinates: gpsProvided,
       gpsDistanceMeters: gpsDistance,
+      nearDuplicate,
+      imageSignals: photo?.signals ?? null,
+      sensorCorroborationCount,
+      communityCorroborationCount,
     })
 
     if (assessment.isSuspicious) {
@@ -302,16 +340,23 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
       detectedSeverity = analysis.severity
     }
 
+    const nearDuplicateFail = Boolean(nearDuplicate && nearDuplicate.distance <= 6)
+
     await admin.from('image_verification_results').insert({
       evidence_id: evidenceId,
       report_id: reportId,
-      status: analysis ? 'completed' : 'not_configured',
-      provider: analysis ? 'vercel-ai-gateway' : null,
-      model_version: analysis ? 'google/gemini-3.5-flash-lite' : null,
+      status: photo?.ran ? 'completed' : 'not_configured',
+      provider: photo?.provider ?? null,
+      model_version: photo?.modelVersion ?? null,
       duplicate_detected: assessment.duplicateDetected,
-      duplicate_of_evidence_id: duplicate?.evidenceId ?? null,
+      duplicate_of_evidence_id: duplicate?.evidenceId ?? (nearDuplicateFail ? nearDuplicate?.evidenceId ?? null : null),
       exact_duplicate: Boolean(duplicate),
-      metadata_consistent: assessment.suspicionScore < 45,
+      perceptual_hash: perceptualHash,
+      perceptual_distance: nearDuplicate?.distance ?? null,
+      metadata_consistent: photo?.signals ? photo.signals.exif_present || photo.signals.software_flags.length === 0 : null,
+      metadata_signals: photo?.signals ?? null,
+      gps_distance_m: gpsDistance,
+      sensor_corroboration_count: sensorCorroborationCount,
       road_scene_detected: analysis ? analysis.road_scene : null,
       suspicion_score: assessment.suspicionScore,
       suspicion_reasons: assessment.checks
@@ -343,6 +388,9 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   const priority =
     finalSeverity === 'critical' ? 'urgent' : finalSeverity === 'high' ? 'high' : parsed.data.severity === 'low' ? 'low' : 'normal'
 
+  const winningPhoto = photoAnalyses[primaryRowIndex] ?? null
+  const winningBoxes = winningPhoto?.boundingBoxes ?? null
+
   const { error: updateError } = await admin
     .from('road_reports')
     .update({
@@ -352,14 +400,27 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
       ai_detected_category: winningAnalysis?.category ?? null,
       ai_confidence: winningAnalysis?.confidence ?? null,
       ai_severity: winningAnalysis?.severity ?? null,
-      ai_model_version: winningAnalysis ? 'google/gemini-3.5-flash-lite' : null,
+      ai_bounding_boxes: winningBoxes,
+      ai_model_version: winningAnalysis ? winningPhoto?.modelVersion ?? null : null,
       ai_processed_at: winningAnalysis ? new Date().toISOString() : null,
+      sensor_corroborated: sensorCorroborationCount > 0,
+      review_status: anySuspicious ? 'needs_review' : 'unreviewed',
       is_suspicious: anySuspicious,
       suspicious_reason: anySuspicious ? suspicionNotes.join(' ').slice(0, 900) : null,
     })
     .eq('id', reportId)
 
   if (updateError) console.log('[v0] report screening update failed:', updateError.message)
+
+  // Uncertain ownership always goes to a human queue; coordinates alone never assign an authority.
+  if (ownership.needsVerification) {
+    const { error: queueError } = await admin.from('ownership_verification_queue').insert({
+      report_id: reportId,
+      reason: ownership.reason,
+      candidate_segment_id: roadSegmentId,
+    })
+    if (queueError) console.log('[v0] ownership queue insert failed:', queueError.message)
+  }
 
   const screeningSummary = winningAnalysis
     ? `Automated screening detected ${CATEGORY_LABELS[winningAnalysis.category]} at ${SEVERITY_LABELS[winningAnalysis.severity]} severity (${Math.round(winningAnalysis.confidence * 100)}% confidence). ${winningAnalysis.reasoning}`

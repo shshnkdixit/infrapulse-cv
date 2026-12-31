@@ -1,0 +1,11 @@
+{
+  "active": null,
+  "active_trained_at": null,
+  "models": {},
+  "_notes": [
+    "No trained road-damage detector is checked in. Until one is registered here and MODEL_WEIGHTS points at its weights file, /predict answers 503 model_not_loaded.",
+    "After running training/train_yolo.py, add an entry such as:",
+    "\"rdd2022-yolov8s-v1\": { \"version\": \"rdd2022-yolov8s-v1\", \"dataset\": \"RDD2022 (India subset)\", \"trained_at\": \"2026-01-15\", \"metrics\": { \"mAP50\": 0.0, \"mAP50-95\": 0.0, \"precision\": 0.0, \"recall\": 0.0 } }",
+    "Only record metrics you actually measured on the documented test split."
+  ]
+}
