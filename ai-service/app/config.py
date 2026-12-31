@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     dataset_profile: str = "rdd2022"
     default_conf_threshold: float = 0.35
     max_upload_bytes: int = 12 * 1024 * 1024
-    allowed_media_types: tuple[str, ...] = ("image/jpeg", "image/png", "image/webp")
+    allowed_media_types: tuple[str, ...] = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
     service_version: str = "1.0.0"
 
 

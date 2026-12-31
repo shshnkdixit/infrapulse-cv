@@ -37,7 +37,7 @@ export async function SiteHeader({ signedIn }: { signedIn: boolean }) {
           {signedIn ? (
             <Link
               href="/dashboard"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-sm font-medium text-white transition-colors hover:bg-ink-soft"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-ink-soft"
             >
               {dict.ui.dashboard}
               <ArrowRight className="size-4" aria-hidden="true" />
@@ -52,7 +52,7 @@ export async function SiteHeader({ signedIn }: { signedIn: boolean }) {
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-sm font-medium text-white transition-colors hover:bg-ink-soft"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-ink-soft"
               >
                 {dict.ui.reportIssue}
                 <ArrowRight className="size-4" aria-hidden="true" />

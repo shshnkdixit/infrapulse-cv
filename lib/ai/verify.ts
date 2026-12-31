@@ -184,7 +184,9 @@ export function assessEvidence(input: VerificationInput): VerificationResult {
     const editorFlags = signals.software_flags.filter((flag) => flag.includes('editor'))
 
     if (generatorFlags.length > 0) {
-      suspicion += 30
+      // Strong enough to reach the review queue on its own, but still only a
+      // flag: a human decides and nothing is rejected automatically.
+      suspicion += 45
       checks.push({
         id: 'metadata',
         label: 'Image metadata',

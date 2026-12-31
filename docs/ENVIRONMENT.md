@@ -9,9 +9,9 @@ Values are injected into `.env.development.local` by the connected integrations.
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | server actions, API routes | Service-role key. **Server-only**, never exposed to the browser. RLS bypass: every caller authorises the user first. |
 | `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` | Yes | auth emails | v0 preview redirect proxy for confirmation/reset links |
 | `POSTGRES_URL_NON_POOLING` / `POSTGRES_URL` | Migrations | `scripts/db-migrate.mjs` | Only needed when applying migrations locally |
-| `AI_SERVICE_URL` | Optional | verification | Base URL of `ai-service` (e.g. `http://localhost:8000`). Unset → AI Gateway vision fallback only. |
-| `AI_GATEWAY_API_KEY` / `VERCEL_OIDC_TOKEN` | Auto | AI Gateway | Supplied by the runtime; vision fallback uses `google/gemini-3.5-flash-lite`. |
-| `CRON_SECRET` | Optional | `/api/cron/sla` | Bearer secret for the scheduler. Vercel Cron requests carry `x-vercel-cron: 1` and are accepted without it. Set this before pointing an external scheduler at the route. |
+| `AI_SERVICE_URL` | Optional | verification | Base URL of `ai-service` (e.g. `http://localhost:8000`). Unset → AI Gateway vision fallback only. When neither `AI_SERVICE_URL` nor a gateway credential is available, complaints are saved with `ai_status = 'not_configured'` and wait for manual review. |
+| `AI_GATEWAY_API_KEY` / `VERCEL_OIDC_TOKEN` | Auto | AI Gateway | Supplied by the runtime; vision fallback uses `google/gemini-3.5-flash-lite`. The AI Gateway needs billing/credit on the Vercel team — without it the vision call fails, the complaint is still saved, and `ai_status` is recorded as `failed` for manual review (verified 2026-12-31: free credit was not available on this team). |
+| `CRON_SECRET` | Yes, for the cron route | `/api/cron/sla` | Bearer secret, minimum 16 characters. The route fails closed (503 `cron_not_configured`) until it is set. Vercel Cron sends `Authorization: Bearer $CRON_SECRET` automatically once the variable exists; the `x-vercel-cron` header alone is not accepted. `vercel.json` schedules it daily because Hobby accounts reject hourly cron schedules at build time. |
 
 AI service (`ai-service/.env` or environment):
 

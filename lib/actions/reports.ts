@@ -13,11 +13,14 @@ import { nearestHash } from '@/lib/ai/phash'
 import { routeReportLocation } from '@/lib/routing'
 import { fail, firstError, type FormState } from '@/lib/forms'
 import { bboxDelta, haversineMeters } from '@/lib/geo'
+import { rateLimit } from '@/lib/rate-limit'
 import { CATEGORY_LABELS, CITY, SEVERITY_LABELS } from '@/lib/domain'
 
 const MAX_PHOTOS = 3
 const DUPLICATE_REPORT_RADIUS_M = 75
 const BUCKET = 'report-evidence'
+const SUBMISSIONS_PER_HOUR = 12
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 type EvidenceMeta = {
   capturedAt?: string | null
@@ -44,6 +47,11 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   const session = await getSession()
   if (!session) return fail('Your session expired. Sign in again to submit a complaint.')
   if (!session.profile.is_active) return fail('This account is disabled and cannot submit complaints.')
+
+  const limit = rateLimit(`report:${session.id}`, SUBMISSIONS_PER_HOUR, 60 * 60 * 1000)
+  if (!limit.ok) {
+    return fail('You have submitted several complaints in a short time. Wait a little before filing another.')
+  }
 
   const parsed = reportSchema.safeParse({
     category: formData.get('category'),
@@ -126,13 +134,29 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   const hashes = prepared.map((item) => item.sha256)
   const { data: duplicatePhotos } = await admin
     .from('damage_evidence')
-    .select('id, report_id, sha256')
+    .select('id, report_id, sha256, report:road_reports(reporter_id, complaint_id)')
     .in('sha256', hashes)
 
-  const duplicateByHash = new Map<string, { evidenceId: string; reportId: string }>()
-  for (const row of (duplicatePhotos ?? []) as { id: string; report_id: string; sha256: string }[]) {
+  type DuplicatePhoto = {
+    evidenceId: string
+    reportId: string
+    reporterId: string | null
+    complaintId: string | null
+  }
+  const duplicateByHash = new Map<string, DuplicatePhoto>()
+  for (const row of (duplicatePhotos ?? []) as unknown as {
+    id: string
+    report_id: string
+    sha256: string
+    report: { reporter_id: string | null; complaint_id: string | null } | null
+  }[]) {
     if (!duplicateByHash.has(row.sha256)) {
-      duplicateByHash.set(row.sha256, { evidenceId: row.id, reportId: row.report_id })
+      duplicateByHash.set(row.sha256, {
+        evidenceId: row.id,
+        reportId: row.report_id,
+        reporterId: row.report?.reporter_id ?? null,
+        complaintId: row.report?.complaint_id ?? null,
+      })
     }
   }
 
@@ -140,7 +164,7 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   const { latDelta, lngDelta } = bboxDelta(DUPLICATE_REPORT_RADIUS_M)
   const { data: nearby } = await admin
     .from('road_reports')
-    .select('id, complaint_id, latitude, longitude, status, category')
+    .select('id, complaint_id, reporter_id, latitude, longitude, status, category')
     .eq('category', parsed.data.category)
     .not('status', 'in', '("resolved","rejected","duplicate")')
     .gte('latitude', latitude - latDelta)
@@ -149,14 +173,35 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
     .lte('longitude', longitude + lngDelta)
     .limit(20)
 
-  const nearbyDuplicate = ((nearby ?? []) as {
+  const nearbyRows = (nearby ?? []) as {
     id: string
     complaint_id: string
+    reporter_id: string | null
     latitude: number
     longitude: number
-  }[]).find(
+  }[]
+  const nearbyDuplicate = nearbyRows.find(
     (row) => haversineMeters(latitude, longitude, row.latitude, row.longitude) <= DUPLICATE_REPORT_RADIUS_M,
   )
+
+  // Duplicate submissions are stopped here rather than stored: the same reporter
+  // re-filing the same damage, or re-using a photo they already submitted.
+  const ownNearbyDuplicate = nearbyRows.find(
+    (row) =>
+      row.reporter_id === session.id &&
+      haversineMeters(latitude, longitude, row.latitude, row.longitude) <= DUPLICATE_REPORT_RADIUS_M,
+  )
+  if (ownNearbyDuplicate) {
+    return fail(
+      `You already have an open complaint for this damage (${ownNearbyDuplicate.complaint_id}). Track it under My complaints instead of filing a duplicate.`,
+    )
+  }
+  const ownDuplicatePhoto = Array.from(duplicateByHash.values()).find((item) => item.reporterId === session.id)
+  if (ownDuplicatePhoto) {
+    return fail(
+      `This photo is already attached to complaint ${ownDuplicatePhoto.complaintId ?? 'you submitted earlier'}. Add a new photo of the damage instead.`,
+    )
+  }
 
   const { data: report, error: insertError } = await admin
     .from('road_reports')
@@ -233,6 +278,12 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
     evidenceRows.push({ id: evidence.id as string, file: item })
   }
 
+  if (evidenceRows.length === 0) {
+    // No evidence could be stored, so the complaint must not exist without it.
+    await admin.from('road_reports').delete().eq('id', reportId)
+    return fail('Could not store the evidence photo. Check the connection and try again.')
+  }
+
   // Evidence archive for perceptual near-duplicate matching (recent 1500 hashes).
   const { data: archivedHashes } = await admin
     .from('image_verification_results')
@@ -281,6 +332,7 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
   const analyses = photoAnalyses.map((item) => item.analysis)
 
   let aiConfigured = photoAnalyses.some((item) => item.ran)
+  const anyAiConfigured = photoAnalyses.some((item) => item.configured)
   let primaryAnalysis: DamageAnalysis | null = null
   let primaryRowIndex = 0
 
@@ -345,7 +397,7 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
     await admin.from('image_verification_results').insert({
       evidence_id: evidenceId,
       report_id: reportId,
-      status: photo?.ran ? 'completed' : 'not_configured',
+      status: photo?.ran ? 'completed' : photo?.configured ? 'failed' : 'not_configured',
       provider: photo?.provider ?? null,
       model_version: photo?.modelVersion ?? null,
       duplicate_detected: assessment.duplicateDetected,
@@ -378,9 +430,11 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
     })
   }
 
+  // 'not_configured' means no detector was available; only report a real failure
+  // when a backend was configured and still produced nothing.
   const aiStatus: 'completed' | 'failed' | 'not_configured' = aiConfigured
     ? 'completed'
-    : evidenceRows.length > 0
+    : anyAiConfigured
       ? 'failed'
       : 'not_configured'
 
@@ -483,6 +537,7 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
 }
 
 export async function confirmResolutionAction(reportId: string, confirmed: boolean): Promise<FormState> {
+  if (typeof reportId !== 'string' || !UUID_PATTERN.test(reportId)) return fail('Complaint not found.')
   const session = await requireUser()
   const admin = createAdminClient()
 
@@ -507,7 +562,10 @@ export async function confirmResolutionAction(reportId: string, confirmed: boole
       .eq('id', reportId)
     if (error) return fail('Could not confirm the repair. Try again.')
   } else {
-    const { error } = await admin.from('road_reports').update({ status: 'reopened' }).eq('id', reportId)
+    const { error } = await admin
+      .from('road_reports')
+      .update({ status: 'reopened', resolved_at: null })
+      .eq('id', reportId)
     if (error) return fail('Could not reopen the complaint. Try again.')
   }
 

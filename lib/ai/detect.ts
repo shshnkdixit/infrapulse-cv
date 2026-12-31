@@ -5,6 +5,14 @@ import { CATEGORIES, CATEGORY_LABELS, SEVERITIES, SEVERITY_LABELS } from '@/lib/
 
 const VISION_MODEL = 'google/gemini-3.5-flash-lite'
 
+/**
+ * True when the AI Gateway has something to authenticate with in this runtime.
+ * Vercel deployments and v0 previews inject VERCEL_OIDC_TOKEN automatically.
+ */
+export function isGatewayConfigured() {
+  return Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN)
+}
+
 export const damageAnalysisSchema = z.object({
   road_scene: z.boolean().describe('True when the photo shows a road, street or footpath surface.'),
   damage_visible: z.boolean().describe('True when road damage is clearly visible in the photo.'),

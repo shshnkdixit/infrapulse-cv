@@ -2,6 +2,28 @@
 
 _Last updated: 2026-12-31_
 
+## 0. Part 3 — Production-readiness audit (2026-12-31)
+
+A full audit pass fixed security, workflow and reliability defects without changing the schema or architecture:
+
+- **Access control**: contractors can only open complaints they hold a repair task for (no longer every complaint/evidence/internal note); `/contractor` added to the auth proxy; disabled accounts are rejected on the sensor API; contractor linking can no longer demote staff/admin accounts.
+- **Cron auth**: `/api/cron/sla` now fails closed and only accepts `Authorization: Bearer $CRON_SECRET` (timing-safe). The spoofable `x-vercel-cron` marker alone is rejected. `CRON_SECRET` must be set in Vercel; `vercel.json` schedules the route hourly.
+- **Review workflow**: `reviewComplaintAction` validates input with Zod, enforces the lifecycle guard (`canReviewerSetStatus`) and restricts reject/duplicate/resolved to admins. Review console options are filtered per role and per current status. Assignment validates department↔authority and no longer moves in-progress complaints backwards.
+- **Server-action validation**: ownership resolution, contractor creation, repair task creation, evidence upload, completion, comparison review, suspicion clearing and contractor linking all validate with Zod. Completion requires both before and after photos; cancelled/completed tasks cannot receive evidence.
+- **Complaints**: same-reporter duplicate submissions (same category within 75 m, or re-using their own photo) are blocked with the existing complaint ID; a failed evidence upload rolls back the complaint; AI status reports `not_configured` vs `failed` honestly; submissions are rate-limited per user; reopening clears `resolved_at`; HEIC photos are converted for AI analysis only.
+- **Anti-fake engine**: an AI-generator metadata tag now reaches the review queue (still flagged, never auto-rejected).
+- **Public pages**: the landing hero no longer shows a fabricated complaint/confidence; `/auth/error` page added; global `not-found`, app `loading` skeleton and `error` boundary added; response headers (nosniff, referrer, HSTS, frame, permissions, report-only CSP) in `next.config.mjs`; login/confirmation redirects hardened against protocol-relative/backslash tricks.
+- **Notifications/analytics pages**: complaints list confirmation badge uses a real count; admin queue paginated (40/page); sensors totals use a count query; audit log no longer links non-report entities to a broken URL; SLA button only shown to admins.
+- **Android Drive Mode**: foreground service calls `startForeground` before any consent/permission early-return (fixes Android 12+ crash); rejected sensor events are recorded as synced instead of retried forever; `SyncWorker` only marks events synced once the server confirmed, rejected or deduplicated them.
+- **AI service**: HEIC accepted in config, content-type parameters stripped.
+- **Database hardening**: `0005_harden_internal_grants.sql` enables RLS and revokes anon/authenticated access on `schema_migrations` (previously unprotected via default grants) and reduces `public_report_map` privileges to `SELECT` only. No data was changed or deleted.
+- **Deployment**: `vercel.json` schedules the SLA cron daily (`0 0 * * *`); an hourly schedule made the Vercel Hobby build fail. The PR preview build was re-run and passed on both linked Vercel projects.
+- **Tests**: Vitest added (`pnpm test`, 51 tests). `next.config.mjs` no longer sets `typescript.ignoreBuildErrors`; `pnpm typecheck` and `pnpm build` pass.
+- **Authenticated E2E (temporary accounts, cleaned up)**: verified login, role redirects, complaint submission + routing + duplicate block, admin verify/assign/lifecycle, citizen confirm and reopen, contractor accept/start/before+after/completion, comparison review, notifications, profile update, and private-complaint access control. Production DB returned to 0 users / 0 reports with seeds intact.
+- **AI Gateway finding**: the gateway credential exists but the Vercel team has no gateway credit, so vision analysis fails with a billing error. Complaints are saved with `ai_status = 'failed'` and `image_verification_results.status = 'failed'` for manual review — nothing is faked. Enable AI Gateway billing or deploy `ai-service` and set `AI_SERVICE_URL`.
+
+Still open and honest: no YOLO weights, no sensor TFLite model, Android not compiled here, no AI Gateway credit (so vision fallback is not operational yet), no email/SMS/push provider, no government API, partial i18n, in-process rate limiting.
+
 ## 1. What exists in this repository
 
 - **Part 1 (web platform)** — Next.js 16 App Router app: landing page, live public map, auth (Supabase email + password), citizen dashboard/reporting, complaint timeline, authority desk (review, assignment, authorities, users/roles, audit log), notifications, profile.
@@ -25,6 +47,7 @@ Migrations in `supabase/migrations/`, applied via `node scripts/db-migrate.mjs` 
 - `0002_part2_advanced.sql` — sensor_devices, sensor_sessions, sensor_events, ownership_verification_queue, repair_tasks, repair_evidence, repair_comparisons, notification_deliveries, escalations, authority_submission_packages; verification columns (`perceptual_hash`, `perceptual_distance`, `metadata_signals`, `gps_distance_m`, `sensor_corroboration_count`, `ai_generated_*` reserved), `road_reports.sensor_corroborated`, `road_reports.review_status`; `get_public_dashboard()`, `nearby_public_hazards()`, `run_sla_escalation()`; RLS.
 - `0003_report_source.sql` — `road_reports.source` (`citizen` | `sensor`).
 - `0004_profile_email.sql` — `user_profiles.email` mirror + unique index, trigger updated.
+- `0005_harden_internal_grants.sql` — RLS + revoke anon/authenticated on `schema_migrations`; `public_report_map` reduced to `SELECT` only.
 
 The schema is reconstructed from application usage; if a Part 1 migration existed elsewhere, diff it before replaying on another project.
 
@@ -35,7 +58,7 @@ The schema is reconstructed from application usage; if a Part 1 migration existe
 | `POST /api/sensor/events` | Supabase user Bearer token | Batch ingest Drive Mode events (max 200, zod-validated, rate-limited 30/min/user, idempotent on device+client id, verification pipeline) |
 | `GET /api/sensor/events?device_id=` | Supabase user Bearer token | Event statuses for a device |
 | `GET /api/hazards/nearby?lat&lng&radius&category` | public, IP rate-limited | Verified public hazards near a point |
-| `GET/POST /api/cron/sla` | `CRON_SECRET` or `x-vercel-cron` | Runs SLA escalation/reminders + promotes corroborated sensor clusters + refreshes public analytics |
+| `GET/POST /api/cron/sla` | `Authorization: Bearer $CRON_SECRET` only (fails closed, 503 if unset) | Runs SLA escalation/reminders + promotes corroborated sensor clusters + refreshes public analytics |
 | `GET /api/ai/health` | public | Reports whether `AI_SERVICE_URL` is configured/reachable and a model is loaded |
 
 Server actions (`'use server'`): `lib/actions/reports.ts` (create complaint, confirm/dispute resolution), `lib/actions/admin.ts`, `lib/actions/account.ts`, `lib/actions/auth.ts`, `lib/actions/ops.ts` (ownership resolution, contractors, repair tasks, evidence upload, completion, comparison review, clear suspicion, submission package, sensor promotion, SLA run, contractor linking).

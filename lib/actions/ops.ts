@@ -2,16 +2,27 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
-import { getContractorProfile, requireAdmin, requireContractor, requireStaff, requireUser } from '@/lib/auth'
+import { getContractorProfile, getSession, requireAdmin, requireContractor, requireStaff, requireUser } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
-import { CITY } from '@/lib/domain'
-import { fail, type FormState } from '@/lib/forms'
-import { validateEvidenceFile } from '@/lib/validation'
+import { CITY, isAdminRole } from '@/lib/domain'
+import { fail, firstError, type FormState } from '@/lib/forms'
+import {
+  clearSuspicionSchema,
+  comparisonReviewSchema,
+  completeRepairTaskSchema,
+  createContractorInputSchema,
+  createRepairTaskInputSchema,
+  linkContractorSchema,
+  resolveOwnershipInputSchema,
+  uploadRepairEvidenceSchema,
+  validateEvidenceFile,
+} from '@/lib/validation'
 import { promoteCorroboratedSensorEvents } from '@/lib/sensor/pipeline'
 
 const BUCKET = 'report-evidence'
 const OPEN_FOR_ROUTING = ['submitted', 'ai_verification', 'pending_review', 'on_hold', 'reopened', 'escalated']
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function logAudit(
   action: string,
@@ -61,13 +72,18 @@ export async function resolveOwnershipAction(input: {
   note?: string
 }): Promise<FormState> {
   const session = await requireStaff()
-  if (!input.authorityId) return fail('Choose the authority that owns the road.')
+  const parsed = resolveOwnershipInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail('Choose a valid authority and note.', firstError(parsed.error.issues))
+  }
+  const { queueId, authorityId, confirmSegmentOwnership, note } = parsed.data
+  const departmentId = parsed.data.departmentId || null
 
   const admin = createAdminClient()
   const { data: queueRow } = await admin
     .from('ownership_verification_queue')
     .select('id, report_id, status, candidate_segment_id, reason')
-    .eq('id', input.queueId)
+    .eq('id', queueId)
     .maybeSingle()
 
   if (!queueRow) return fail('Queue item not found.')
@@ -75,12 +91,11 @@ export async function resolveOwnershipAction(input: {
 
   const [{ data: report }, { data: authority }] = await Promise.all([
     admin.from('road_reports').select('id, complaint_id, reporter_id, status, department_id').eq('id', queueRow.report_id).maybeSingle(),
-    admin.from('authorities').select('id, name, code, is_active').eq('id', input.authorityId).maybeSingle(),
+    admin.from('authorities').select('id, name, code, is_active').eq('id', authorityId).maybeSingle(),
   ])
   if (!report) return fail('Complaint not found.')
   if (!authority || !authority.is_active) return fail('That authority is not available.')
 
-  const departmentId = input.departmentId || null
   if (departmentId) {
     const { data: dept } = await admin
       .from('departments')
@@ -92,7 +107,7 @@ export async function resolveOwnershipAction(input: {
     }
   }
 
-  if (input.confirmSegmentOwnership && queueRow.candidate_segment_id) {
+  if (confirmSegmentOwnership && queueRow.candidate_segment_id) {
     const { error: segError } = await admin
       .from('road_segments')
       .update({
@@ -129,7 +144,7 @@ export async function resolveOwnershipAction(input: {
     authority_id: authority.id,
     department_id: departmentId,
     assigned_by: session.id,
-    note: input.note?.trim() || `Ownership verified: ${queueRow.reason}`,
+    note: note?.trim() || `Ownership verified: ${queueRow.reason}`,
     status: 'active',
   })
 
@@ -139,7 +154,7 @@ export async function resolveOwnershipAction(input: {
       status: 'resolved',
       resolved_by: session.id,
       resolved_at: new Date().toISOString(),
-      resolution_note: input.note?.trim() || `Assigned to ${authority.name}`,
+      resolution_note: note?.trim() || `Assigned to ${authority.name}`,
     })
     .eq('id', queueRow.id)
   if (queueError) return fail('Could not close the queue item.')
@@ -148,7 +163,7 @@ export async function resolveOwnershipAction(input: {
     report_id: report.id,
     status: 'authority_assigned',
     title: `Ownership verified: ${authority.name}`,
-    description: input.note?.trim() || `${authority.name} (${authority.code}) confirmed as the road owner for this complaint.`,
+    description: note?.trim() || `${authority.name} (${authority.code}) confirmed as the road owner for this complaint.`,
     is_public: true,
     created_by: session.id,
   })
@@ -166,7 +181,7 @@ export async function resolveOwnershipAction(input: {
   await logAudit('ownership.resolve', 'road_report', report.id, report.id, {
     queue_id: queueRow.id,
     authority_code: authority.code,
-    segment_ownership_confirmed: Boolean(input.confirmSegmentOwnership),
+    segment_ownership_confirmed: Boolean(confirmSegmentOwnership),
   })
 
   revalidateAll(report.id)
@@ -184,28 +199,41 @@ export async function createContractorAction(input: {
   registrationNo?: string
 }): Promise<FormState> {
   await requireAdmin()
-  const name = input.companyName?.trim()
-  if (!name || name.length < 2) return fail('Enter the contractor company name.')
+  const parsed = createContractorInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail('Check the contractor details.', firstError(parsed.error.issues))
+  }
+  const data = parsed.data
+  const name = data.companyName
 
   const admin = createAdminClient()
-  const { data, error } = await admin
+  if (data.authorityId) {
+    const { data: authority } = await admin
+      .from('authorities')
+      .select('id')
+      .eq('id', data.authorityId)
+      .maybeSingle()
+    if (!authority) return fail('That authority is not available.')
+  }
+
+  const { data: created, error } = await admin
     .from('contractors')
     .insert({
-      company_name: name.slice(0, 140),
-      contact_person: input.contactPerson?.trim() || null,
-      phone: input.phone?.trim() || null,
-      email: input.email?.trim().toLowerCase() || null,
-      registration_no: input.registrationNo?.trim() || null,
-      authority_id: input.authorityId || null,
+      company_name: name,
+      contact_person: data.contactPerson || null,
+      phone: data.phone || null,
+      email: data.email ? data.email.toLowerCase() : null,
+      registration_no: data.registrationNo || null,
+      authority_id: data.authorityId || null,
     })
     .select('id')
     .single()
 
-  if (error || !data) {
+  if (error || !created) {
     console.log('[v0] contractor create failed:', error?.message)
     return fail('Could not save the contractor.')
   }
-  await logAudit('contractor.create', 'contractor', data.id, null, { company_name: name })
+  await logAudit('contractor.create', 'contractor', created.id, null, { company_name: name })
   revalidatePath('/admin/repairs')
   return { status: 'success', message: 'Contractor added.' }
 }
@@ -222,14 +250,18 @@ export async function createRepairTaskAction(input: {
   costEstimate?: number | null
 }): Promise<FormState> {
   const session = await requireStaff()
-  const title = input.title?.trim()
-  if (!title || title.length < 3) return fail('Add a short task title.')
+  const parsed = createRepairTaskInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail('Check the task details.', firstError(parsed.error.issues))
+  }
+  const { reportId, title, description, priority, dueAt, costEstimate } = parsed.data
+  const contractorId = parsed.data.contractorId || null
 
   const admin = createAdminClient()
   const { data: report } = await admin
     .from('road_reports')
     .select('id, complaint_id, reporter_id, status, authority_id, department_id')
-    .eq('id', input.reportId)
+    .eq('id', reportId)
     .maybeSingle()
   if (!report) return fail('Complaint not found.')
   if (['resolved', 'rejected', 'duplicate'].includes(report.status)) {
@@ -244,18 +276,30 @@ export async function createRepairTaskAction(input: {
     .order('assigned_at', { ascending: false })
     .maybeSingle()
 
+  const resolvedContractorId = contractorId || activeAssignment?.contractor_id || null
+  if (resolvedContractorId) {
+    const { data: contractor } = await admin
+      .from('contractors')
+      .select('id, is_active')
+      .eq('id', resolvedContractorId)
+      .maybeSingle()
+    if (!contractor || !contractor.is_active) {
+      return fail('That contractor is not active or does not exist.')
+    }
+  }
+
   const { data: task, error } = await admin
     .from('repair_tasks')
     .insert({
       report_id: report.id,
       assignment_id: activeAssignment?.id ?? null,
-      contractor_id: input.contractorId || activeAssignment?.contractor_id || null,
+      contractor_id: resolvedContractorId,
       authority_id: report.authority_id,
-      title: title.slice(0, 160),
-      description: input.description?.trim() || null,
-      priority: input.priority ?? 'normal',
-      due_at: input.dueAt || null,
-      cost_estimate: input.costEstimate ?? null,
+      title,
+      description: description || null,
+      priority: priority ?? 'normal',
+      due_at: dueAt || null,
+      cost_estimate: costEstimate ?? null,
       created_by: session.id,
     })
     .select('id')
@@ -289,13 +333,14 @@ export async function createRepairTaskAction(input: {
     })
   }
 
-  await logAudit('repair.create', 'repair_task', task.id, report.id, { contractor_id: input.contractorId ?? null })
+  await logAudit('repair.create', 'repair_task', task.id, report.id, { contractor_id: resolvedContractorId })
   revalidateAll(report.id)
   return { status: 'success', message: 'Repair task created.' }
 }
 
 async function loadContractorTask(taskId: string) {
   const session = await requireContractor('/contractor')
+  if (typeof taskId !== 'string' || !UUID_PATTERN.test(taskId)) return { error: 'Repair task not found.' as string }
   const admin = createAdminClient()
   const profile = await getContractorProfile(session)
   if (!profile) return { error: 'Your account is not linked to a contractor record yet. Ask an admin to add you.' as string }
@@ -373,12 +418,18 @@ export async function startRepairTaskAction(taskId: string): Promise<FormState> 
 
 export async function uploadRepairEvidenceAction(formData: FormData): Promise<FormState> {
   const session = await requireUser()
-  const taskId = String(formData.get('taskId') ?? '')
-  const phase = String(formData.get('phase') ?? 'progress')
-  const note = String(formData.get('note') ?? '').trim() || null
+  const parsed = uploadRepairEvidenceSchema.safeParse({
+    taskId: String(formData.get('taskId') ?? ''),
+    phase: String(formData.get('phase') ?? 'progress'),
+    note: String(formData.get('note') ?? '').trim(),
+  })
+  if (!parsed.success) {
+    return fail('Check the upload details.', firstError(parsed.error.issues))
+  }
+  const { taskId, phase } = parsed.data
+  const note = parsed.data.note || null
   const file = formData.get('photo')
 
-  if (!['before', 'progress', 'after'].includes(phase)) return fail('Unknown evidence phase.')
   if (!(file instanceof File) || file.size === 0) return fail('Choose a photo to upload.')
 
   const admin = createAdminClient()
@@ -388,11 +439,13 @@ export async function uploadRepairEvidenceAction(formData: FormData): Promise<Fo
     .eq('id', taskId)
     .maybeSingle()
   if (!task) return fail('Repair task not found.')
+  if (task.status === 'cancelled') return fail('Cancelled repair tasks cannot receive new evidence.')
 
   const staff = ['admin', 'super_admin', 'department_officer'].includes(session.profile.role)
   if (!staff) {
     const profile = await getContractorProfile(session)
     if (!profile || profile.id !== task.contractor_id) return fail('This task is assigned to another contractor.')
+    if (task.status === 'completed') return fail('This task is already completed and awaiting confirmation.')
   }
 
   const check = await validateEvidenceFile(file)
@@ -428,7 +481,9 @@ export async function uploadRepairEvidenceAction(formData: FormData): Promise<Fo
 }
 
 export async function completeRepairTaskAction(input: { taskId: string; note?: string }): Promise<FormState> {
-  const loaded = await loadContractorTask(input.taskId)
+  const parsed = completeRepairTaskSchema.safeParse(input)
+  if (!parsed.success) return fail('Check the completion details.', firstError(parsed.error.issues))
+  const loaded = await loadContractorTask(parsed.data.taskId)
   if ('error' in loaded) return fail(loaded.error ?? 'Not allowed.')
   const { admin, task, session } = loaded
   if (task.status !== 'in_progress') return fail('Start the task before marking it complete.')
@@ -438,6 +493,7 @@ export async function completeRepairTaskAction(input: { taskId: string; note?: s
     .select('id, phase')
     .eq('repair_task_id', task.id)
   const phases = new Set(((evidence ?? []) as { phase: string }[]).map((row) => row.phase))
+  if (!phases.has('before')) return fail('Upload at least one before-repair photo before completing the task.')
   if (!phases.has('after')) return fail('Upload at least one after-repair photo before completing the task.')
 
   const now = new Date().toISOString()
@@ -467,7 +523,7 @@ export async function completeRepairTaskAction(input: { taskId: string; note?: s
     report_id: task.report_id,
     status: 'awaiting_confirmation',
     title: 'Repair reported as completed',
-    description: input.note?.trim() || 'The contractor submitted completion evidence. The reporter has been asked to confirm.',
+    description: parsed.data.note?.trim() || 'The contractor submitted completion evidence. The reporter has been asked to confirm.',
     is_public: true,
     created_by: session.id,
   })
@@ -494,24 +550,26 @@ export async function reviewComparisonAction(input: {
   note?: string
 }): Promise<FormState> {
   const session = await requireStaff()
+  const parsed = comparisonReviewSchema.safeParse(input)
+  if (!parsed.success) return fail('Choose a valid verdict.', firstError(parsed.error.issues))
+  const { comparisonId, verdict, note } = parsed.data
   const admin = createAdminClient()
   const { data: comparison } = await admin
     .from('repair_comparisons')
     .select('id, report_id, repair_task_id')
-    .eq('id', input.comparisonId)
+    .eq('id', comparisonId)
     .maybeSingle()
   if (!comparison) return fail('Comparison not found.')
-  if (!['verified', 'inconclusive', 'failed'].includes(input.verdict)) return fail('Unknown verdict.')
 
-  const status = input.verdict === 'inconclusive' ? 'inconclusive' : input.verdict === 'failed' ? 'failed' : 'human_verified'
+  const status = verdict === 'inconclusive' ? 'inconclusive' : verdict === 'failed' ? 'failed' : 'human_verified'
   const { error } = await admin
     .from('repair_comparisons')
     .update({
       status,
-      verdict: input.verdict,
+      verdict,
       reviewed_by: session.id,
       reviewed_at: new Date().toISOString(),
-      signals: { reviewer_note: input.note?.trim() || null },
+      signals: { reviewer_note: note?.trim() || null },
     })
     .eq('id', comparison.id)
   if (error) return fail('Could not save the review.')
@@ -519,13 +577,13 @@ export async function reviewComparisonAction(input: {
   await admin.from('complaint_updates').insert({
     report_id: comparison.report_id,
     status: 'repair_completed',
-    title: input.verdict === 'verified' ? 'Before/after comparison verified' : input.verdict === 'failed' ? 'Before/after comparison did not show a repair' : 'Before/after comparison inconclusive',
-    description: input.note?.trim() || null,
+    title: verdict === 'verified' ? 'Before/after comparison verified' : verdict === 'failed' ? 'Before/after comparison did not show a repair' : 'Before/after comparison inconclusive',
+    description: note?.trim() || null,
     is_public: true,
     created_by: session.id,
   })
 
-  await logAudit('repair.comparison_review', 'repair_comparison', comparison.id, comparison.report_id, { verdict: input.verdict })
+  await logAudit('repair.comparison_review', 'repair_comparison', comparison.id, comparison.report_id, { verdict })
   revalidateAll(comparison.report_id)
   return { status: 'success', message: 'Comparison review saved.' }
 }
@@ -534,30 +592,32 @@ export async function reviewComparisonAction(input: {
 
 export async function clearSuspicionAction(reportId: string, note?: string): Promise<FormState> {
   const session = await requireStaff()
+  const parsed = clearSuspicionSchema.safeParse({ reportId, note })
+  if (!parsed.success) return fail('Complaint not found.', firstError(parsed.error.issues))
   const admin = createAdminClient()
   const { data: report } = await admin
     .from('road_reports')
     .select('id, complaint_id, status, is_suspicious, review_status')
-    .eq('id', reportId)
+    .eq('id', parsed.data.reportId)
     .maybeSingle()
   if (!report) return fail('Complaint not found.')
 
   const { error } = await admin
     .from('road_reports')
     .update({ review_status: 'cleared', is_suspicious: false })
-    .eq('id', reportId)
+    .eq('id', parsed.data.reportId)
   if (error) return fail('Could not update the review status.')
 
   await admin.from('complaint_updates').insert({
-    report_id: reportId,
+    report_id: parsed.data.reportId,
     status: report.status,
     title: 'Authenticity review completed',
-    description: note?.trim() || 'A reviewer checked the flagged evidence and cleared it for normal handling.',
+    description: parsed.data.note?.trim() || 'A reviewer checked the flagged evidence and cleared it for normal handling.',
     is_public: true,
     created_by: session.id,
   })
-  await logAudit('report.clear_suspicion', 'road_report', reportId, reportId, {})
-  revalidateAll(reportId)
+  await logAudit('report.clear_suspicion', 'road_report', parsed.data.reportId, parsed.data.reportId, {})
+  revalidateAll(parsed.data.reportId)
   return { status: 'success', message: 'Suspicion cleared.' }
 }
 
@@ -565,6 +625,7 @@ export async function clearSuspicionAction(reportId: string, note?: string): Pro
 
 export async function generateSubmissionPackageAction(reportId: string): Promise<FormState> {
   const session = await requireStaff()
+  if (typeof reportId !== 'string' || !UUID_PATTERN.test(reportId)) return fail('Complaint not found.')
   const admin = createAdminClient()
   const { data: report } = await admin
     .from('road_reports')
@@ -654,10 +715,15 @@ export async function promoteSensorEventsAction(): Promise<FormState> {
 }
 
 export async function runSlaEscalationAction(): Promise<FormState> {
-  await requireAdmin()
+  const session = await getSession()
+  if (!session) return fail('Your session expired. Sign in again.')
+  if (!isAdminRole(session.profile.role)) return fail('Only administrators can run the SLA check.')
   const admin = createAdminClient()
   const { data, error } = await admin.rpc('run_sla_escalation')
-  if (error) return fail('Could not run the SLA check.')
+  if (error) {
+    console.log('[v0] sla escalation failed:', error.message)
+    return fail('Could not run the SLA check.')
+  }
   revalidateAll()
   const result = (data ?? {}) as { escalated?: number; reminded?: number }
   return {
@@ -672,22 +738,33 @@ export async function linkContractorUserAction(input: {
   userEmail: string
 }): Promise<FormState> {
   await requireAdmin()
-  const email = input.userEmail.trim().toLowerCase()
-  if (!email) return fail('Enter the email of a registered user.')
+  const parsed = linkContractorSchema.safeParse(input)
+  if (!parsed.success) return fail('Enter the email of a registered user.', firstError(parsed.error.issues))
+  const { contractorId, userEmail } = parsed.data
 
   const admin = createAdminClient()
-  const { data: profile } = await admin
-    .from('user_profiles')
-    .select('id, role, is_active, email')
-    .ilike('email', email)
-    .maybeSingle()
+  const [{ data: contractor }, { data: profile }] = await Promise.all([
+    admin.from('contractors').select('id, user_id').eq('id', contractorId).maybeSingle(),
+    admin.from('user_profiles').select('id, role, is_active, email').ilike('email', userEmail).maybeSingle(),
+  ])
+  if (!contractor) return fail('Contractor not found.')
   if (!profile) return fail('No registered user matches that email.')
-
-  await admin.from('contractors').update({ user_id: profile.id }).eq('id', input.contractorId)
-  if (profile.role !== 'contractor') {
-    await admin.from('user_profiles').update({ role: 'contractor' }).eq('id', profile.id)
+  if (!profile.is_active) return fail('That user account is disabled.')
+  if (profile.role === 'admin' || profile.role === 'super_admin' || profile.role === 'department_officer') {
+    return fail('Staff and administrator accounts cannot be converted into contractor accounts.')
   }
-  await logAudit('contractor.link_user', 'contractor', input.contractorId, null, { user_id: profile.id })
+
+  const { error: linkError } = await admin
+    .from('contractors')
+    .update({ user_id: profile.id })
+    .eq('id', contractorId)
+  if (linkError) return fail('Could not link the contractor record.')
+
+  if (profile.role !== 'contractor') {
+    const { error: roleError } = await admin.from('user_profiles').update({ role: 'contractor' }).eq('id', profile.id)
+    if (roleError) return fail('Linked the record but could not update the user role.')
+  }
+  await logAudit('contractor.link_user', 'contractor', contractorId, null, { user_id: profile.id })
   revalidatePath('/admin/repairs')
   return { status: 'success', message: 'Contractor record linked to the user.' }
 }

@@ -10,7 +10,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-data class SyncOutcome(val inserted: Int, val duplicates: Int, val results: Map<String, Pair<String, String?>>)
+data class SyncOutcome(
+    val inserted: Int,
+    val duplicates: Int,
+    val results: Map<String, Pair<String, String?>>,
+    val rejected: Map<String, String>,
+)
 
 /**
  * Thin client for InfraPulse's sensor ingestion endpoint.
@@ -91,12 +96,23 @@ class InfraPulseApi {
                 results[item.getString("client_event_id")] =
                     item.optString("verification_status") to item.optString("verification_reason").ifBlank { null }
             }
+            // Events the server rejected outright are recorded so they are not retried forever.
+            val rejected = mutableMapOf<String, String>()
+            val rejectedArray = json.optJSONArray("rejected") ?: JSONArray()
+            for (index in 0 until rejectedArray.length()) {
+                val item = rejectedArray.getJSONObject(index)
+                val id = item.optString("client_event_id")
+                if (id.isNotBlank()) {
+                    rejected[id] = item.optString("reason").ifBlank { "rejected" }
+                }
+            }
             // Duplicates were already stored by an earlier request; treat them as synced.
             val duplicates = json.optInt("duplicates", 0)
             return SyncOutcome(
                 inserted = json.optInt("inserted", 0),
                 duplicates = duplicates,
                 results = results,
+                rejected = rejected,
             )
         }
     }

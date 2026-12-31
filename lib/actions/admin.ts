@@ -4,20 +4,32 @@ import { revalidatePath } from 'next/cache'
 import { requireAdmin, requireStaff } from '@/lib/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
-import { CITY, ROLES, type ReportStatus, type Role } from '@/lib/domain'
-import { fail, type FormState } from '@/lib/forms'
+import {
+  ADMIN_ONLY_REVIEW_STATUSES,
+  CITY,
+  ROLES,
+  STAFF_REVIEW_STATUSES,
+  canReviewerSetStatus,
+  isAdminRole,
+  type ReportStatus,
+  type Role,
+} from '@/lib/domain'
+import { assignComplaintInputSchema, reviewComplaintSchema, roleChangeSchema } from '@/lib/validation'
+import { fail, firstError, type FormState } from '@/lib/forms'
 
 const REVIEWABLE_STATUSES: ReportStatus[] = [
+  ...STAFF_REVIEW_STATUSES,
+  ...ADMIN_ONLY_REVIEW_STATUSES,
+]
+
+const EARLY_STATUSES: ReportStatus[] = [
+  'submitted',
+  'ai_verification',
+  'pending_review',
   'verified',
-  'rejected',
-  'duplicate',
   'on_hold',
-  'escalated',
-  'in_progress',
-  'repair_completed',
-  'awaiting_confirmation',
-  'resolved',
   'reopened',
+  'escalated',
 ]
 
 const OPEN_STATUSES: ReportStatus[] = [
@@ -68,69 +80,82 @@ export async function reviewComplaintAction(input: {
   isPublic?: boolean
 }): Promise<FormState> {
   const session = await requireStaff()
-  if (!REVIEWABLE_STATUSES.includes(input.status)) {
+  const parsed = reviewComplaintSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail('Check the review details.', firstError(parsed.error.issues))
+  }
+  const { reportId, status, title, description, isPublic } = parsed.data
+
+  if (!REVIEWABLE_STATUSES.includes(status)) {
     return fail('That status cannot be set from the review console.')
   }
-  if (!input.title || input.title.trim().length < 3) {
-    return fail('Add a short title for the update.')
+  if (ADMIN_ONLY_REVIEW_STATUSES.includes(status) && !isAdminRole(session.profile.role)) {
+    return fail('Only an administrator can reject a complaint, mark it duplicate or close it as resolved.')
   }
 
   const admin = createAdminClient()
   const { data: report } = await admin
     .from('road_reports')
     .select('id, complaint_id, reporter_id, status')
-    .eq('id', input.reportId)
+    .eq('id', reportId)
     .maybeSingle()
 
   if (!report) return fail('Complaint not found.')
-  if (report.status === input.status) {
+  if (report.status === status) {
     return fail('The complaint is already in that status. Pick a different action.')
+  }
+  if (!canReviewerSetStatus(report.status, status)) {
+    return fail(
+      `A complaint that is "${report.status.replace(/_/g, ' ')}" cannot move straight to "${status.replace(/_/g, ' ')}". Reopen it first or pick a valid next stage.`,
+    )
   }
 
   const now = new Date().toISOString()
-  const patch: Record<string, unknown> = { status: input.status }
+  const patch: Record<string, unknown> = { status }
 
-  if (input.status === 'resolved') patch.resolved_at = now
-  else if (OPEN_STATUSES.includes(input.status)) patch.resolved_at = null
+  if (status === 'resolved') patch.resolved_at = now
+  else if (OPEN_STATUSES.includes(status)) patch.resolved_at = null
 
-  if (input.status === 'rejected') patch.rejection_reason = input.description?.trim() || 'Rejected during review'
+  if (status === 'rejected') patch.rejection_reason = description?.trim() || 'Rejected during review'
 
-  const { error } = await admin.from('road_reports').update(patch).eq('id', input.reportId)
+  const { error } = await admin.from('road_reports').update(patch).eq('id', reportId)
   if (error) {
     console.log('[v0] status update failed:', error.message)
     return fail('Could not update the complaint. Try again.')
   }
 
+  const cleanDescription = description?.trim() || null
+
   await admin.from('complaint_updates').insert({
-    report_id: input.reportId,
-    status: input.status,
-    title: input.title.trim().slice(0, 160),
-    description: input.description?.trim() || null,
-    is_public: input.isPublic !== false,
+    report_id: reportId,
+    status,
+    title: title.slice(0, 160),
+    description: cleanDescription,
+    is_public: isPublic !== false,
     created_by: session.id,
   })
 
   if (report.reporter_id) {
     await admin.from('notifications').insert({
       user_id: report.reporter_id,
-      report_id: input.reportId,
-      title: `Complaint ${report.complaint_id}: ${input.title.trim().slice(0, 90)}`,
-      body: input.isPublic === false ? 'Your complaint was updated.' : input.description?.trim() || null,
+      report_id: reportId,
+      title: `Complaint ${report.complaint_id}: ${title.slice(0, 90)}`,
+      body: isPublic === false ? 'Your complaint was updated.' : cleanDescription,
     })
   }
 
-  await logAudit('report.status_change', 'road_report', input.reportId, input.reportId, {
+  await logAudit('report.status_change', 'road_report', reportId, reportId, {
     complaint_id: report.complaint_id,
     from: report.status,
-    to: input.status,
+    to: status,
   })
 
-  if (input.status === 'resolved' || input.status === 'rejected' || input.status === 'duplicate') {
+  if (status === 'resolved' || status === 'rejected' || status === 'duplicate') {
     await admin.rpc('refresh_public_analytics', { p_city: CITY })
   }
 
-  revalidateComplaint(input.reportId)
-  return { status: 'success', message: `Complaint moved to ${input.status.replace(/_/g, ' ')}.` }
+  revalidateComplaint(reportId)
+  return { status: 'success', message: `Complaint moved to ${status.replace(/_/g, ' ')}.` }
 }
 
 export async function assignComplaintAction(input: {
@@ -140,16 +165,21 @@ export async function assignComplaintAction(input: {
   note?: string
 }): Promise<FormState> {
   const session = await requireStaff()
-  if (!input.authorityId) return fail('Choose the authority that owns the road.')
+  const parsed = assignComplaintInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return fail('Choose a valid authority and department.', firstError(parsed.error.issues))
+  }
+  const { reportId, authorityId, note } = parsed.data
+  const departmentId = parsed.data.departmentId || null
 
   const admin = createAdminClient()
   const [{ data: report }, { data: authority }] = await Promise.all([
     admin
       .from('road_reports')
       .select('id, complaint_id, reporter_id, status, authority_id, department_id')
-      .eq('id', input.reportId)
+      .eq('id', reportId)
       .maybeSingle(),
-    admin.from('authorities').select('id, name, code, is_active').eq('id', input.authorityId).maybeSingle(),
+    admin.from('authorities').select('id, name, code, is_active').eq('id', authorityId).maybeSingle(),
   ])
 
   if (!report) return fail('Complaint not found.')
@@ -157,21 +187,31 @@ export async function assignComplaintAction(input: {
   if (['resolved', 'rejected', 'duplicate'].includes(report.status)) {
     return fail('Closed complaints cannot be reassigned. Reopen it first.')
   }
+  if (departmentId) {
+    const { data: department } = await admin
+      .from('departments')
+      .select('id, authority_id')
+      .eq('id', departmentId)
+      .maybeSingle()
+    if (!department || department.authority_id !== authority.id) {
+      return fail('The chosen department does not belong to that authority.')
+    }
+  }
 
   const now = new Date().toISOString()
 
   await admin
     .from('complaint_assignments')
     .update({ status: 'reassigned', completed_at: now })
-    .eq('report_id', input.reportId)
+    .eq('report_id', reportId)
     .eq('status', 'active')
 
   const { error: assignmentError } = await admin.from('complaint_assignments').insert({
-    report_id: input.reportId,
-    authority_id: input.authorityId,
-    department_id: input.departmentId || null,
+    report_id: reportId,
+    authority_id: authorityId,
+    department_id: departmentId,
     assigned_by: session.id,
-    note: input.note?.trim() || null,
+    note: note?.trim() || null,
     status: 'active',
   })
 
@@ -180,15 +220,19 @@ export async function assignComplaintAction(input: {
     return fail('Could not record the assignment. Try again.')
   }
 
+  // Only advance the status from the early stages; reassigning a complaint that
+  // is already in progress must not move it backwards.
+  const nextStatus = EARLY_STATUSES.includes(report.status as ReportStatus) ? 'authority_assigned' : report.status
+
   const { error: reportError } = await admin
     .from('road_reports')
     .update({
-      authority_id: input.authorityId,
-      department_id: input.departmentId || null,
+      authority_id: authorityId,
+      department_id: departmentId,
       ownership_status: 'verified',
-      status: 'authority_assigned',
+      status: nextStatus,
     })
-    .eq('id', input.reportId)
+    .eq('id', reportId)
 
   if (reportError) {
     console.log('[v0] report assignment update failed:', reportError.message)
@@ -196,11 +240,11 @@ export async function assignComplaintAction(input: {
   }
 
   await admin.from('complaint_updates').insert({
-    report_id: input.reportId,
-    status: 'authority_assigned',
+    report_id: reportId,
+    status: nextStatus,
     title: `Assigned to ${authority.name}`,
     description:
-      input.note?.trim() ||
+      note?.trim() ||
       `${authority.name} (${authority.code}) now owns this complaint and will schedule an inspection.`,
     is_public: true,
     created_by: session.id,
@@ -209,25 +253,29 @@ export async function assignComplaintAction(input: {
   if (report.reporter_id) {
     await admin.from('notifications').insert({
       user_id: report.reporter_id,
-      report_id: input.reportId,
+      report_id: reportId,
       title: `Complaint ${report.complaint_id} assigned to ${authority.name}`,
       body: 'The road-owning authority has been notified and will inspect the reported damage.',
     })
   }
 
-  await logAudit('report.assign', 'road_report', input.reportId, input.reportId, {
+  await logAudit('report.assign', 'road_report', reportId, reportId, {
     complaint_id: report.complaint_id,
-    authority_id: input.authorityId,
+    authority_id: authorityId,
     authority_code: authority.code,
-    department_id: input.departmentId || null,
+    department_id: departmentId,
   })
 
-  revalidateComplaint(input.reportId)
+  revalidateComplaint(reportId)
   return { status: 'success', message: `Assigned to ${authority.name}.` }
 }
 
 export async function setUserRoleAction(userId: string, role: Role): Promise<FormState> {
   const session = await requireAdmin()
+  const parsed = roleChangeSchema.safeParse({ userId, role })
+  if (!parsed.success) {
+    return fail('That role change is not valid.', firstError(parsed.error.issues))
+  }
   if (!ROLES.includes(role)) return fail('Unknown role.')
 
   if (userId === session.id) return fail('You cannot change your own role.')
@@ -263,6 +311,8 @@ export async function setUserRoleAction(userId: string, role: Role): Promise<For
 
 export async function setUserActiveAction(userId: string, isActive: boolean): Promise<FormState> {
   const session = await requireAdmin()
+  if (typeof userId !== 'string' || !userId) return fail('User not found.')
+  if (typeof isActive !== 'boolean') return fail('Invalid account state.')
   if (userId === session.id) return fail('You cannot disable your own account.')
 
   const admin = createAdminClient()
@@ -290,6 +340,9 @@ export async function setUserActiveAction(userId: string, isActive: boolean): Pr
 
 export async function setAuthorityActiveAction(authorityId: string, isActive: boolean): Promise<FormState> {
   await requireAdmin()
+  if (typeof authorityId !== 'string' || !authorityId || typeof isActive !== 'boolean') {
+    return fail('That authority update is not valid.')
+  }
   const admin = createAdminClient()
 
   const { data: authority } = await admin

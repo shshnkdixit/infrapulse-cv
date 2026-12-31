@@ -263,6 +263,39 @@ export const REVIEW_TRANSITIONS: ReportStatus[] = [
   'reopened',
 ]
 
+/** Review statuses only admins and super admins may set from the review console. */
+export const ADMIN_ONLY_REVIEW_STATUSES: ReportStatus[] = ['rejected', 'duplicate', 'resolved']
+
+/** Review statuses a department officer can set. */
+export const STAFF_REVIEW_STATUSES: ReportStatus[] = [
+  'verified',
+  'authority_assigned',
+  'in_progress',
+  'repair_completed',
+  'awaiting_confirmation',
+  'on_hold',
+  'escalated',
+  'reopened',
+]
+
+/**
+ * Server-side guard for reviewer status changes. Mirrors the workflow rules
+ * shown in the review console: the lifecycle moves forward, closed complaints
+ * must be reopened before they can move again, and 'duplicate' is always allowed.
+ */
+export function canReviewerSetStatus(from: string, to: string) {
+  if (from === to) return false
+  if (to === 'duplicate') return true
+  if (to === 'reopened') return ['resolved', 'rejected', 'duplicate', 'awaiting_confirmation'].includes(from)
+  if (LIFECYCLE.includes(to as (typeof LIFECYCLE)[number])) {
+    const fromIndex = LIFECYCLE.indexOf(from as (typeof LIFECYCLE)[number])
+    const toIndex = LIFECYCLE.indexOf(to as (typeof LIFECYCLE)[number])
+    if (fromIndex === -1) return true
+    return toIndex > fromIndex
+  }
+  return true
+}
+
 export const EVIDENCE_MIME_TYPES = [
   'image/jpeg',
   'image/png',

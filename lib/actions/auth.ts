@@ -12,6 +12,7 @@ import {
   signUpSchema,
 } from '@/lib/validation'
 import { fail, firstError, type FormState } from '@/lib/forms'
+import { safeNextPath } from '@/lib/utils'
 
 async function getOrigin() {
   const headerList = await headers()
@@ -57,9 +58,7 @@ export async function signInAction(_prev: FormState, formData: FormData): Promis
 
   revalidatePath('/', 'layout')
 
-  const next = formData.get('next')
-  const safeNext =
-    typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard'
+  const safeNext = safeNextPath(formData.get('next'))
 
   redirect(safeNext)
 }

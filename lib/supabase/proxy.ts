@@ -9,6 +9,7 @@ const PROTECTED_PREFIXES = [
   '/complaints',
   '/notifications',
   '/profile',
+  '/contractor',
 ]
 
 const AUTH_PAGES = ['/login', '/signup', '/forgot-password']

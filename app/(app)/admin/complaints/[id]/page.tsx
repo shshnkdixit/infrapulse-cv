@@ -25,6 +25,7 @@ import {
   OWNERSHIP_LABELS,
   SEVERITY_LABELS,
   formatDateTime,
+  isAdminRole,
   timeAgo,
   type Category,
   type ReportStatus,
@@ -99,7 +100,7 @@ export default async function AdminComplaintDetailPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  await requireStaff('/admin/complaints')
+  const session = await requireStaff('/admin/complaints')
   const { id } = await params
   const admin = createAdminClient()
 
@@ -448,6 +449,7 @@ export default async function AdminComplaintDetailPage({
         departments={departments}
         currentAuthorityId={report.authority_id}
         currentDepartmentId={report.department_id}
+        canAdminister={isAdminRole(session.profile.role)}
       />
 
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">

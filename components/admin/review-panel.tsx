@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { STATUS_META, type ReportStatus } from '@/lib/domain'
+import { ADMIN_ONLY_REVIEW_STATUSES, STATUS_META, canReviewerSetStatus, type ReportStatus } from '@/lib/domain'
 import { assignComplaintAction, reviewComplaintAction } from '@/lib/actions/admin'
 
 // Mirrors the allowlist enforced by reviewComplaintAction on the server.
@@ -47,6 +47,7 @@ export function ReviewPanel({
   departments,
   currentAuthorityId,
   currentDepartmentId,
+  canAdminister,
 }: {
   reportId: string
   currentStatus: ReportStatus
@@ -54,13 +55,21 @@ export function ReviewPanel({
   departments: { id: string; authority_id: string; name: string }[]
   currentAuthorityId: string | null
   currentDepartmentId: string | null
+  canAdminister: boolean
 }) {
   const options = useMemo(
-    () => REVIEWABLE.filter((status) => status !== currentStatus),
-    [currentStatus],
+    () =>
+      REVIEWABLE.filter(
+        (status) =>
+          status !== currentStatus &&
+          canReviewerSetStatus(currentStatus, status) &&
+          (canAdminister || !ADMIN_ONLY_REVIEW_STATUSES.includes(status)),
+      ),
+    [currentStatus, canAdminister],
   )
 
   const [status, setStatus] = useState<ReportStatus>(options[0] ?? 'verified')
+  const activeStatus = options.includes(status) ? status : (options[0] ?? 'verified')
   const [title, setTitle] = useState(TITLE_SUGGESTIONS[options[0] ?? 'verified'] ?? '')
   const [description, setDescription] = useState('')
   const [isPublic, setIsPublic] = useState(true)
@@ -81,7 +90,7 @@ export function ReviewPanel({
   function submitReview(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     startReview(async () => {
-      const result = await reviewComplaintAction({ reportId, status, title, description, isPublic })
+      const result = await reviewComplaintAction({ reportId, status: activeStatus, title, description, isPublic })
       if (result.status === 'success') {
         toast.success(result.message ?? 'Update posted.')
         setDescription('')
@@ -130,7 +139,7 @@ export function ReviewPanel({
           <Label htmlFor="review-status">New status</Label>
           <select
             id="review-status"
-            value={status}
+            value={activeStatus}
             onChange={(event) => handleStatusChange(event.target.value as ReportStatus)}
             className={selectClass}
           >
@@ -140,7 +149,7 @@ export function ReviewPanel({
               </option>
             ))}
           </select>
-          <p className="text-xs text-muted-foreground">{STATUS_META[status]?.description}</p>
+          <p className="text-xs text-muted-foreground">{STATUS_META[activeStatus]?.description}</p>
         </div>
 
         <div className="space-y-1.5">

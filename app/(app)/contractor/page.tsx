@@ -101,6 +101,7 @@ export default async function ContractorPage() {
         <div className="space-y-4">
           {active.map((task) => {
             const taskEvidence = evidence.filter((row) => row.repair_task_id === task.id)
+            const hasBefore = taskEvidence.some((row) => row.phase === 'before')
             const hasAfter = taskEvidence.some((row) => row.phase === 'after')
             return (
               <SectionCard
@@ -134,8 +135,10 @@ export default async function ContractorPage() {
                     </div>
                   )}
                   <RepairEvidenceForm taskId={task.id} />
-                  {task.status === 'in_progress' && !hasAfter && (
-                    <p className="text-xs text-muted-foreground">Upload an after-repair photo to enable completion.</p>
+                  {task.status === 'in_progress' && (!hasBefore || !hasAfter) && (
+                    <p className="text-xs text-muted-foreground">
+                      Upload both a before-repair photo and an after-repair photo to enable completion.
+                    </p>
                   )}
                   <div className="border-t border-border pt-3">
                     <ContractorTaskActions taskId={task.id} status={task.status} />
