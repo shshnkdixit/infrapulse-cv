@@ -15,6 +15,7 @@ export const metadata: Metadata = {
   title: 'Live road complaint map',
   description:
     'See every pothole, crack and road hazard reported in Kanpur, what authority owns it and whether the repair is confirmed.',
+  alternates: { canonical: '/map' },
 }
 
 export default async function MapPage() {
@@ -28,7 +29,7 @@ export default async function MapPage() {
     <div className="flex min-h-svh flex-col bg-background">
       <SiteHeader signedIn={Boolean(session)} />
 
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-6">
           <header className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">

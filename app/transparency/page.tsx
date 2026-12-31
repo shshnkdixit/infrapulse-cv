@@ -14,6 +14,7 @@ export const metadata: Metadata = {
   title: 'Public transparency dashboard',
   description:
     'Live road complaint totals, resolution times, department performance and damage hotspots for Kanpur — computed only from real complaint records.',
+  alternates: { canonical: '/transparency' },
 }
 
 type Dashboard = {
@@ -48,7 +49,7 @@ export default async function TransparencyPage() {
     <div className="flex min-h-svh flex-col bg-background">
       <SiteHeader signedIn={Boolean(session)} />
 
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <div className="mx-auto w-full max-w-6xl space-y-8 px-4 py-8 sm:px-6">
           <header className="max-w-2xl">
             <p className="text-[11px] font-semibold tracking-[0.18em] text-brand uppercase">Public transparency</p>

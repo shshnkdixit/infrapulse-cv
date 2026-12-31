@@ -5,7 +5,15 @@ import { useRouter } from 'next/navigation'
 import { LOCALES, type Locale } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
-export function LanguageSwitcher({ locale, className }: { locale: Locale; className?: string }) {
+export function LanguageSwitcher({
+  locale,
+  className,
+  label = 'Language',
+}: {
+  locale: Locale
+  className?: string
+  label?: string
+}) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
 
@@ -18,7 +26,7 @@ export function LanguageSwitcher({ locale, className }: { locale: Locale; classN
   return (
     <div
       role="group"
-      aria-label="Language"
+      aria-label={label}
       className={cn('inline-flex items-center rounded-lg border border-border bg-card p-0.5', className)}
     >
       {LOCALES.map((item) => {
@@ -27,8 +35,10 @@ export function LanguageSwitcher({ locale, className }: { locale: Locale; classN
           <button
             key={item.code}
             type="button"
+            lang={item.code}
             onClick={() => choose(item.code)}
             aria-pressed={active}
+            aria-label={item.label}
             disabled={pending}
             className={cn(
               'rounded-md px-2 py-1 text-xs font-semibold transition-colors',

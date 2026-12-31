@@ -212,7 +212,7 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5">
+    <form onSubmit={handleSubmit} noValidate aria-busy={busy} className="space-y-5">
       {(state.status === 'error' && state.message) || Object.keys(fieldErrors).length > 0 ? (
         <div
           role="alert"
@@ -567,15 +567,27 @@ export function ReportForm({ segments }: { segments: SegmentOption[] }) {
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-teal" aria-hidden="true" />
           Submitting a knowingly false complaint is a misuse of the civic system. Photos are checked for duplicates and authenticity.
         </p>
-        <Button
-          type="submit"
-          size="lg"
-          disabled={busy}
-          className="h-11 w-full rounded-xl text-sm font-semibold sm:w-auto sm:min-w-48"
-        >
-          {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
-          {busy ? 'Submitting…' : 'Submit complaint'}
-        </Button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+          {busy && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex w-full items-center gap-2 text-xs text-muted-foreground sm:w-64"
+            >
+              <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+              <span>Uploading photos and running automated screening…</span>
+            </div>
+          )}
+          <Button
+            type="submit"
+            size="lg"
+            disabled={busy}
+            className="h-11 w-full rounded-xl text-sm font-semibold sm:w-auto sm:min-w-48"
+          >
+            {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+            {busy ? 'Submitting…' : 'Submit complaint'}
+          </Button>
+        </div>
       </div>
     </form>
   )

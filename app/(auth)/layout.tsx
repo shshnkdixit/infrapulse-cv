@@ -1,6 +1,11 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { BadgeCheck, Building2, ScanLine } from 'lucide-react'
 import { Brand } from '@/components/brand'
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+}
 
 const POINTS = [
   {
@@ -55,7 +60,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </p>
       </aside>
 
-      <main className="flex flex-col">
+      <main id="main-content" className="flex flex-col">
         <div className="flex items-center justify-between px-6 py-5 lg:hidden">
           <Brand />
           <Link href="/" className="text-sm font-medium text-muted-foreground hover:text-foreground">
