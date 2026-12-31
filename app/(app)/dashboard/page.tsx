@@ -53,8 +53,13 @@ const IN_PROGRESS: ReportStatus[] = [
   'escalated',
 ]
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>
+}) {
   const session = await requireUser('/dashboard')
+  const { error } = await searchParams
   const admin = createAdminClient()
   const isStaff = isStaffRole(session.profile.role)
 
@@ -105,6 +110,21 @@ export default async function DashboardPage() {
           </Link>
         </Button>
       </header>
+
+      {error === 'forbidden' && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning/5 px-4 py-3.5 text-sm"
+        >
+          <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />
+          <span className="text-foreground">
+            <span className="font-semibold">That area is for authority staff.</span>{' '}
+            <span className="text-muted-foreground">
+              Your account doesn&apos;t have access to the admin console.
+            </span>
+          </span>
+        </div>
+      )}
 
       {awaiting.length > 0 && (
         <Link
