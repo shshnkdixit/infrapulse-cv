@@ -7,7 +7,7 @@ import { LogOut, Menu, ShieldCheck } from 'lucide-react'
 import { Brand, BrandMark } from '@/components/brand'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { signOutAction } from '@/lib/actions/auth'
-import { ROLE_LABELS, isStaffRole, type Role } from '@/lib/domain'
+import type { Role } from '@/lib/domain'
 import { dictionary, type Locale } from '@/lib/i18n'
 import { navForRole, type NavItem } from '@/lib/nav'
 import { LanguageSwitcher } from '@/components/language-switcher'
@@ -108,9 +108,7 @@ function SidebarContent({
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-white">{fullName}</p>
-            <p className="truncate text-xs text-sidebar-foreground/60">
-              {isStaffRole(role) ? ROLE_LABELS[role] : ROLE_LABELS[role]}
-            </p>
+            <p className="truncate text-xs text-sidebar-foreground/60">{dict.roles[role]}</p>
           </div>
         </div>
         <form action={signOutAction}>
@@ -145,9 +143,10 @@ export function AppShell({
 }) {
   const pathname = usePathname()
   const [menuOpen, setMenuOpen] = useState(false)
+  const dict = dictionary(locale)
 
   return (
-    <div className="min-h-svh bg-background lg:grid lg:grid-cols-[16.5rem_1fr]">
+    <div lang={locale} className="min-h-svh bg-background lg:grid lg:grid-cols-[16.5rem_1fr]">
       <aside className="sticky top-0 hidden h-svh lg:block">
         <SidebarContent
           role={role}
@@ -168,13 +167,13 @@ export function AppShell({
 
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger
-              aria-label="Open navigation"
+              aria-label={dict.ui.openNavigation}
               className="inline-flex size-9 items-center justify-center rounded-lg border border-border text-foreground"
             >
               <Menu className="size-4" aria-hidden="true" />
             </SheetTrigger>
             <SheetContent side="left" className="w-72 border-none bg-sidebar p-0">
-              <SheetTitle className="sr-only">Navigation</SheetTitle>
+              <SheetTitle className="sr-only">{dict.ui.navigation}</SheetTitle>
               <SidebarContent
                 role={role}
                 fullName={fullName}
@@ -188,7 +187,7 @@ export function AppShell({
           </Sheet>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main id="main-content" className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>

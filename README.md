@@ -35,7 +35,7 @@ Optional services:
 - `ai-service/` — `pip install -r requirements.txt && uvicorn app.main:app --port 8000`; set `AI_SERVICE_URL=http://localhost:8000` in the Next.js env.
 - `android/` — see [android/README.md](android/README.md).
 
-Environment variables: [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Production verification and migration runbook: [docs/PRODUCTION_RUNBOOK.md](docs/PRODUCTION_RUNBOOK.md). Testing: [docs/TESTING.md](docs/TESTING.md). Full status report: [INFRAPULSE_HANDOVER.md](INFRAPULSE_HANDOVER.md).
+Environment variables: [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md). Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Production verification and migration runbook: [docs/PRODUCTION_RUNBOOK.md](docs/PRODUCTION_RUNBOOK.md). Testing: [docs/TESTING.md](docs/TESTING.md). Frontend, SEO and language notes: [docs/FRONTEND.md](docs/FRONTEND.md). Full status report: [INFRAPULSE_HANDOVER.md](INFRAPULSE_HANDOVER.md).
 
 ## Key capabilities
 
