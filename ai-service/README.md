@@ -39,6 +39,7 @@ Without `MODEL_WEIGHTS` the service runs and `/health` reports `degraded`, which
 | `MODEL_WEIGHTS` | empty | Path to YOLO weights (`.pt`) |
 | `MODEL_REGISTRY` | `models/registry.json` | Version/metrics registry |
 | `DEFAULT_CONF_THRESHOLD` | `0.35` | Detection confidence floor |
+| `AI_SERVICE_TOKEN` | empty | Optional shared secret. When set, `/predict` and `/model` require `Authorization: Bearer <token>` (401 otherwise); `/health` stays open for platform liveness probes. Set the same value as `AI_SERVICE_TOKEN` in the Next.js project. |
 
 In the Next.js app set `AI_SERVICE_URL` (e.g. `http://localhost:8000`) to enable the service.
 

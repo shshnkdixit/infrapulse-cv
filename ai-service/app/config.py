@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     default_conf_threshold: float = 0.35
     max_upload_bytes: int = 12 * 1024 * 1024
     allowed_media_types: tuple[str, ...] = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
+    # Optional shared secret. When set, /predict and /model require
+    # "Authorization: Bearer <AI_SERVICE_TOKEN>"; leave empty to keep them open
+    # (only safe when the service sits behind private networking).
+    ai_service_token: str = ""
     service_version: str = "1.0.0"
 
 

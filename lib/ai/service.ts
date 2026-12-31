@@ -65,6 +65,12 @@ function baseUrl() {
   return (process.env.AI_SERVICE_URL ?? '').replace(/\/+$/, '')
 }
 
+/** Sprinkles the optional shared secret when AI_SERVICE_TOKEN is configured. */
+function serviceHeaders(): Record<string, string> {
+  const token = process.env.AI_SERVICE_TOKEN
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 /**
  * Calls the FastAPI road-damage service. Returns null when the service is not
  * configured, unreachable, or has no trained weights loaded. A null result
@@ -87,6 +93,7 @@ export async function predictWithService(photo: {
     const response = await fetch(`${baseUrl()}/predict`, {
       method: 'POST',
       body: form,
+      headers: serviceHeaders(),
       signal: AbortSignal.timeout(25_000),
       cache: 'no-store',
     })
@@ -120,6 +127,7 @@ export async function getAiServiceHealth(): Promise<ServiceHealth> {
 
   try {
     const response = await fetch(`${baseUrl()}/health`, {
+      headers: serviceHeaders(),
       signal: AbortSignal.timeout(6_000),
       cache: 'no-store',
     })

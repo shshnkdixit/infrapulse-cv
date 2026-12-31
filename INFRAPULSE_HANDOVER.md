@@ -25,6 +25,17 @@ A full audit pass fixed security, workflow and reliability defects without chang
 
 Still open and honest: no YOLO weights, no sensor TFLite model, Android not compiled here, no AI Gateway credit (so vision fallback is not operational yet), no email/SMS/push provider, no government API, partial i18n, in-process rate limiting.
 
+## 0b. Production deployment verification (2026-12-31)
+
+Full details and copy-paste procedures: `docs/PRODUCTION_RUNBOOK.md`.
+
+- **Production Supabase project** is `ugdzufklooqhprqzlnmt` (from the live CSP `connect-src`); the workspace `.env` targets `byshbrdqywhexmjolzrj`. Nothing was changed in production from the workspace.
+- **`GET /api/hazards/nearby?lat=26.45&lng=80.33&radius=1000` returns 500 `lookup_failed` in production** (200 on the workspace DB) → production schema/grants differ from `supabase/migrations`; apply migrations there using the runbook (§2 preflight, §3 backup → `db-migrate.mjs` → `verify-db.mjs`).
+- **`CRON_SECRET` is not set in production** (`/api/cron/sla` → 503 for every request). Cron authorization is covered by `tests/cron-route.test.ts`; set the secret in Vercel and redeploy, then verify 401/200.
+- **`AI_SERVICE_URL` is not set in production** (`/api/ai/health` → `configured:false`). AI Gateway needs billing credit on the owning team; alternatively deploy `ai-service`, train weights, and set `AI_SERVICE_URL` (+ optional new `AI_SERVICE_TOKEN` shared secret, supported on both sides).
+- **New tooling**: `scripts/verify-db.mjs` (read-only schema/RLS/grant checker, `pnpm verify:db`; workspace DB: 15 pass / 0 fail), optional `AI_SERVICE_TOKEN` auth for the AI service, and 68 unit tests (was 51).
+- **Deployment**: `main` HEAD `1343ae3` built successfully on both linked Vercel projects; the live site serves the post-audit build. Exact project-ID ↔ domain mapping and Vercel env values cannot be listed from the workspace (no Vercel token).
+
 ## 1. What exists in this repository
 
 - **Part 1 (web platform)** — Next.js 16 App Router app: landing page, live public map, auth (Supabase email + password), citizen dashboard/reporting, complaint timeline, authority desk (review, assignment, authorities, users/roles, audit log), notifications, profile.

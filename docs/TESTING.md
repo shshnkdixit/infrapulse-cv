@@ -3,9 +3,10 @@
 ## Automated unit tests
 
 ```bash
-pnpm test          # vitest run — 51 tests across 5 files
+pnpm test          # vitest run — 68 tests across 7 files
 pnpm typecheck     # tsc --noEmit
 pnpm build         # next build (type checking enabled)
+pnpm verify:db     # read-only schema/RLS/grant check for the configured database
 ```
 
 | File | Covers |
@@ -15,14 +16,20 @@ pnpm build         # next build (type checking enabled)
 | `tests/validation.test.ts` | Complaint, signup and privileged-action Zod schemas; evidence file magic-byte validation |
 | `tests/sensor-pipeline.test.ts` | Drive Mode event verification rules (reject / review / pending / corroborated) and perceptual-hash matching |
 | `tests/domain.test.ts` | Role helpers, reviewer status-transition guard, admin-only status lists, status metadata |
+| `tests/cron-route.test.ts` | `/api/cron/sla` authorization: 503 unconfigured/short secret, 401 missing/wrong/spoofed header, 200 success (escalation + promotion + analytics), 500 RPC failure |
+| `tests/ai-service-client.test.ts` | AI service client: unset URL, `/predict` request + optional `AI_SERVICE_TOKEN` bearer header, 503/`model_loaded:false`/unreachable → null, `/health` health states |
+
+Additional non-Vitest checks for the Python service (run in a temporary venv with `requirements.txt` + `httpx`, 2026-12-31): with `AI_SERVICE_TOKEN` unset `/health` → 200 `degraded` and `/predict` → 503 `MODEL_WEIGHTS is not configured`; with the token set, `/health` stays open (200) while `/predict` and `/model` return 401 `invalid_service_token` without/wrong bearer and succeed with the correct bearer.
 
 ## Checks run in this environment (audit pass, 2026-12-31)
 
 | Check | Command | Result |
 | --- | --- | --- |
 | TypeScript | `pnpm typecheck` | Passes |
-| Unit tests | `pnpm test` | 51 passed |
+| Unit tests | `pnpm test` | 68 passed (7 files) |
 | Production build | `pnpm build` | Passes, types no longer skipped |
+| Database verification | `pnpm verify:db` (workspace DB) | 15 pass, 0 warn, 0 fail (`byshbrdqywhexmjolzrj`, migrations 0001–0005) |
+| Production deployment probes | `curl` against `https://infrapulse-five.vercel.app` (2026-12-31) | Routes/headers OK; cron 503 (no `CRON_SECRET`); `/api/ai/health` `configured:false`; **`/api/hazards/nearby` valid query → 500 `lookup_failed`** — production schema mismatch, see `docs/PRODUCTION_RUNBOOK.md` |
 | Migrations | `node scripts/db-migrate.mjs` | 5 migrations applied; 0005 applied non-destructively (RLS on `schema_migrations`, view grants reduced to SELECT) |
 | Public routes | `curl` `/`, `/map`, `/transparency`, `/login`, `/signup`, `/auth/error`, `/forgot-password`, `/reset-password` | 200 |
 | Auth guard | `curl` `/dashboard`, `/report`, `/admin`, `/contractor`, `/complaints`, `/profile`, `/notifications` | 307 → `/login?next=…` |
