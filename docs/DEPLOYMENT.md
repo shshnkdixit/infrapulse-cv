@@ -10,7 +10,7 @@
    set -a && . ./.env.development.local && set +a
    node scripts/db-migrate.mjs
    ```
-5. `vercel.json` schedules `GET /api/cron/sla` hourly. Vercel attaches `Authorization: Bearer $CRON_SECRET` automatically once the variable is set on the project. An external scheduler must send the same header. Without `CRON_SECRET` the route answers 503 and does nothing.
+5. `vercel.json` schedules `GET /api/cron/sla` once a day (00:00 UTC). Vercel Hobby accounts only allow daily cron jobs — an hourly schedule (`0 * * * *`) makes the Vercel build fail. On Pro, change the schedule to hourly. Vercel attaches `Authorization: Bearer $CRON_SECRET` automatically once the variable is set on the project; an external scheduler must send the same header. Without `CRON_SECRET` the route answers 503 and does nothing.
 6. First user to sign up becomes `super_admin` (bootstrap). Use Admin → Users & roles to grant roles afterwards.
 
 ### Storage
