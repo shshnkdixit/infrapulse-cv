@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { isSupabaseConfigured } from '@/lib/supabase/config'
+import { getSupabasePublishableKey, getSupabaseUrl, isSupabaseConfigured } from '@/lib/supabase/config'
 import { rateLimit } from '@/lib/rate-limit'
 import {
   verifySensorEvent,
@@ -55,8 +55,8 @@ async function authenticate(request: Request) {
   if (!token) return null
 
   const supabase = createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    getSupabaseUrl()!,
+    getSupabasePublishableKey()!,
     { auth: { persistSession: false, autoRefreshToken: false } },
   )
   const { data, error } = await supabase.auth.getUser(token)

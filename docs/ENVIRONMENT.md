@@ -5,7 +5,8 @@ Values are injected into `.env.development.local` by the connected integrations.
 | Variable | Required | Used by | Notes |
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | web | Supabase project URL (injected by the Supabase integration) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | web | Public anon/publishable key |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | web | Public publishable key (`sb_publishable_…`). Supersedes the legacy anon key; see `lib/supabase/config.ts`. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Legacy fallback | web | Accepted only when `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is unset, so older deployments keep working. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | server actions, API routes | Service-role key. **Server-only**, never exposed to the browser. RLS bypass: every caller authorises the user first. |
 | `NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL` | Yes | auth emails | v0 preview redirect proxy for confirmation/reset links |
 | `POSTGRES_URL_NON_POOLING` / `POSTGRES_URL` | Migrations | `scripts/db-migrate.mjs` | Only needed when applying migrations locally |

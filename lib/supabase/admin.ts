@@ -1,4 +1,5 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
+import { getSupabaseUrl } from '@/lib/supabase/config'
 
 /**
  * Service-role client. Bypasses RLS, so every caller must authorize the
@@ -10,7 +11,7 @@ export function createAdminClient() {
     throw new Error('SUPABASE_SERVICE_ROLE_KEY is not configured')
   }
 
-  return createSupabaseClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
+  return createSupabaseClient(getSupabaseUrl()!, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 }
