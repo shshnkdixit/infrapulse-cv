@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { isAdminRole, isStaffRole, type Role } from '@/lib/domain'
 import type { UserProfile } from '@/lib/types'
 
@@ -22,6 +23,8 @@ const FALLBACK_PROFILE = (id: string): UserProfile => ({
 })
 
 export async function getSession(): Promise<SessionUser | null> {
+  if (!isSupabaseConfigured()) return null
+
   const supabase = await createClient()
   const {
     data: { user },
