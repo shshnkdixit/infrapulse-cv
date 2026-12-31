@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
 import {
   passwordSchema,
   profileSchema,
@@ -23,6 +24,7 @@ async function getOrigin() {
 }
 
 const GENERIC_AUTH_ERROR = 'Could not create the account. Try again.'
+const AUTH_NOT_CONFIGURED = 'Accounts are not available on this deployment yet.'
 
 function friendlyAuthError(message: string | undefined) {
   const text = (message ?? '').toLowerCase()
@@ -46,6 +48,10 @@ export async function signInAction(_prev: FormState, formData: FormData): Promis
 
   if (!parsed.success) {
     return fail('Check the highlighted fields.', firstError(parsed.error.issues))
+  }
+
+  if (!isSupabaseConfigured()) {
+    return fail(AUTH_NOT_CONFIGURED)
   }
 
   const supabase = await createClient()
@@ -74,6 +80,10 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
 
   if (!parsed.success) {
     return fail('Check the highlighted fields.', firstError(parsed.error.issues))
+  }
+
+  if (!isSupabaseConfigured()) {
+    return fail(AUTH_NOT_CONFIGURED)
   }
 
   const supabase = await createClient()
@@ -107,6 +117,10 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
 }
 
 export async function signOutAction() {
+  if (!isSupabaseConfigured()) {
+    redirect('/')
+  }
+
   const supabase = await createClient()
   await supabase.auth.signOut()
   revalidatePath('/', 'layout')
@@ -120,6 +134,10 @@ export async function requestPasswordResetAction(
   const parsed = resetRequestSchema.safeParse({ email: formData.get('email') })
   if (!parsed.success) {
     return fail('Enter a valid email address.', firstError(parsed.error.issues))
+  }
+
+  if (!isSupabaseConfigured()) {
+    return fail(AUTH_NOT_CONFIGURED)
   }
 
   const supabase = await createClient()
@@ -146,6 +164,10 @@ export async function updatePasswordAction(_prev: FormState, formData: FormData)
     return fail('Passwords do not match.', { confirmPassword: 'Passwords do not match.' })
   }
 
+  if (!isSupabaseConfigured()) {
+    return fail(AUTH_NOT_CONFIGURED)
+  }
+
   const supabase = await createClient()
   const { error } = await supabase.auth.updateUser({ password: password.data })
 
@@ -158,6 +180,10 @@ export async function updatePasswordAction(_prev: FormState, formData: FormData)
 }
 
 export async function updateProfileAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!isSupabaseConfigured()) {
+    return fail(AUTH_NOT_CONFIGURED)
+  }
+
   const supabase = await createClient()
   const {
     data: { user },

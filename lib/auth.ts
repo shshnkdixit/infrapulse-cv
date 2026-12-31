@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { isSupabaseConfigured } from '@/lib/supabase/config'
 import { isAdminRole, isStaffRole, type Role } from '@/lib/domain'
 import type { UserProfile } from '@/lib/types'
 
@@ -22,24 +23,31 @@ const FALLBACK_PROFILE = (id: string): UserProfile => ({
 })
 
 export async function getSession(): Promise<SessionUser | null> {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  if (!isSupabaseConfigured()) return null
 
-  if (!user) return null
+  try {
+    const supabase = await createClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
 
-  const { data: profile } = await supabase
-    .from('user_profiles')
-    .select('id, full_name, phone, city, role, avatar_url, is_active, created_at, updated_at')
-    .eq('id', user.id)
-    .maybeSingle()
+    if (!user) return null
 
-  return {
-    id: user.id,
-    email: user.email ?? null,
-    // A missing profile row means the signup trigger did not run; never elevate.
-    profile: (profile as UserProfile | null) ?? FALLBACK_PROFILE(user.id),
+    const { data: profile } = await supabase
+      .from('user_profiles')
+      .select('id, full_name, phone, city, role, avatar_url, is_active, created_at, updated_at')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    return {
+      id: user.id,
+      email: user.email ?? null,
+      // A missing profile row means the signup trigger did not run; never elevate.
+      profile: (profile as UserProfile | null) ?? FALLBACK_PROFILE(user.id),
+    }
+  } catch (error) {
+    console.error('[v0] Failed to load session:', error)
+    return null
   }
 }
 
