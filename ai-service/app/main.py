@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import hmac
 import time
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 from .config import get_settings
@@ -12,6 +13,23 @@ from .schemas import HealthResponse, ModelInfoResponse, PredictResponse
 
 settings = get_settings()
 detector = get_detector(settings)
+
+
+def require_service_token(authorization: str | None = Header(default=None)) -> None:
+    """Optional shared-secret guard for the inference endpoints.
+
+    Enforced only when AI_SERVICE_TOKEN is set on the service. The Next.js app
+    sends the same value from its own AI_SERVICE_TOKEN variable. /health stays
+    open so platform liveness probes keep working.
+    """
+    expected = settings.ai_service_token
+    if not expected:
+        return
+    provided = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        provided = authorization[7:].strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="invalid_service_token")
 
 app = FastAPI(
     title="InfraPulse Road Damage AI Service",
@@ -50,7 +68,7 @@ def health() -> HealthResponse:
     )
 
 
-@app.get("/model", response_model=ModelInfoResponse)
+@app.get("/model", response_model=ModelInfoResponse, dependencies=[Depends(require_service_token)])
 def model_info() -> ModelInfoResponse:
     status = detector.status()
     notes: list[str] = []
@@ -71,7 +89,7 @@ def model_info() -> ModelInfoResponse:
     )
 
 
-@app.post("/predict", response_model=PredictResponse)
+@app.post("/predict", response_model=PredictResponse, dependencies=[Depends(require_service_token)])
 def predict(
     image: UploadFile = File(...),
     conf: float | None = Form(default=None),

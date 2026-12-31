@@ -10,6 +10,11 @@
    set -a && . ./.env.development.local && set +a
    node scripts/db-migrate.mjs
    ```
+   Then verify the schema, RLS and grants with the read-only checker:
+   ```bash
+   node scripts/verify-db.mjs
+   ```
+   For a production project, follow the preflight/backup steps in [docs/PRODUCTION_RUNBOOK.md](PRODUCTION_RUNBOOK.md) §2–§3 — never point workspace variables at the wrong Supabase project.
 5. `vercel.json` schedules `GET /api/cron/sla` once a day (00:00 UTC). Vercel Hobby accounts only allow daily cron jobs — an hourly schedule (`0 * * * *`) makes the Vercel build fail. On Pro, change the schedule to hourly. Vercel attaches `Authorization: Bearer $CRON_SECRET` automatically once the variable is set on the project; an external scheduler must send the same header. Without `CRON_SECRET` the route answers 503 and does nothing.
 6. First user to sign up becomes `super_admin` (bootstrap). Use Admin → Users & roles to grant roles afterwards.
 
@@ -25,7 +30,7 @@ docker build -t infrapulse-ai .
 docker run -p 8000:8000 -v "$PWD/models:/srv/models" infrapulse-ai
 ```
 
-Deploy the container to any host that can run Python 3.12 (GPU optional). Set `MODEL_WEIGHTS` to the weights path inside the container and mount `models/`. Point `AI_SERVICE_URL` in Vercel at the public HTTPS URL. Keep `/predict` behind your own network controls if the host is public; it has no built-in auth.
+Deploy the container to any host that can run Python 3.12 (GPU optional). Set `MODEL_WEIGHTS` to the weights path inside the container and mount `models/`. Point `AI_SERVICE_URL` in Vercel at the public HTTPS URL. For a publicly reachable host, also set `AI_SERVICE_TOKEN` to the same long random secret on both the service (protects `/predict` and `/model`) and the Vercel project (sent as `Authorization: Bearer`). `/health` stays open for liveness probes. See [docs/PRODUCTION_RUNBOOK.md](PRODUCTION_RUNBOOK.md) §5 for the complete variable matrix and verification commands.
 
 ## Android
 
