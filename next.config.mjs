@@ -33,9 +33,25 @@ const cspReportOnly = [
   "form-action 'self'",
 ].join('; ')
 
+const PRIMARY_SITE_URL = 'https://infrapulse-cv-eight.vercel.app'
+const RETIRED_HOST = 'infrapulse-five.vercel.app'
+
 const nextConfig = {
   images: {
     unoptimized: true,
+  },
+  // The retired secondary deployment points every path and query string at
+  // the primary site. Scoped to its host only, so the primary and previews
+  // are unaffected.
+  async redirects() {
+    return [
+      {
+        source: '/:path*',
+        has: [{ type: 'host', value: RETIRED_HOST }],
+        destination: `${PRIMARY_SITE_URL}/:path*`,
+        statusCode: 301,
+      },
+    ]
   },
   async headers() {
     return [
