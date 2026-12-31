@@ -17,9 +17,12 @@ A full audit pass fixed security, workflow and reliability defects without chang
 - **Android Drive Mode**: foreground service calls `startForeground` before any consent/permission early-return (fixes Android 12+ crash); rejected sensor events are recorded as synced instead of retried forever; `SyncWorker` only marks events synced once the server confirmed, rejected or deduplicated them.
 - **AI service**: HEIC accepted in config, content-type parameters stripped.
 - **Database hardening**: `0005_harden_internal_grants.sql` enables RLS and revokes anon/authenticated access on `schema_migrations` (previously unprotected via default grants) and reduces `public_report_map` privileges to `SELECT` only. No data was changed or deleted.
+- **Deployment**: `vercel.json` schedules the SLA cron daily (`0 0 * * *`); an hourly schedule made the Vercel Hobby build fail. The PR preview build was re-run and passed on both linked Vercel projects.
 - **Tests**: Vitest added (`pnpm test`, 51 tests). `next.config.mjs` no longer sets `typescript.ignoreBuildErrors`; `pnpm typecheck` and `pnpm build` pass.
+- **Authenticated E2E (temporary accounts, cleaned up)**: verified login, role redirects, complaint submission + routing + duplicate block, admin verify/assign/lifecycle, citizen confirm and reopen, contractor accept/start/before+after/completion, comparison review, notifications, profile update, and private-complaint access control. Production DB returned to 0 users / 0 reports with seeds intact.
+- **AI Gateway finding**: the gateway credential exists but the Vercel team has no gateway credit, so vision analysis fails with a billing error. Complaints are saved with `ai_status = 'failed'` and `image_verification_results.status = 'failed'` for manual review — nothing is faked. Enable AI Gateway billing or deploy `ai-service` and set `AI_SERVICE_URL`.
 
-Still open and honest: no YOLO weights, no sensor TFLite model, Android not compiled here, no email/SMS/push provider, no government API, partial i18n, in-process rate limiting, and authenticated browser flows could not be exercised because the production database has no users (first sign-up becomes `super_admin`).
+Still open and honest: no YOLO weights, no sensor TFLite model, Android not compiled here, no AI Gateway credit (so vision fallback is not operational yet), no email/SMS/push provider, no government API, partial i18n, in-process rate limiting.
 
 ## 1. What exists in this repository
 

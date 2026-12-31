@@ -32,6 +32,7 @@ pnpm build         # next build (type checking enabled)
 | Cron spoof | `GET /api/cron/sla` with `x-vercel-cron: 1` only | 503 — header alone is not accepted |
 | Hazards API | `GET /api/hazards/nearby?lat=abc&lng=1` | 400 `valid_lat_lng_required` |
 | Browser smoke | `agent-browser` on landing, map, transparency, `/auth/error`, login at 1280×800 and 390×844 | Rendered, no console errors |
+| Authenticated E2E (2026-12-31) | Temporary super_admin, citizen and contractor accounts created with the admin API; driven through `agent-browser`; all test rows, storage objects and auth users deleted afterwards | **Passed** — login/logout, role redirects (citizen blocked from `/admin` and `/contractor`), complaint submission with photo + AI screening + routing, same-reporter duplicate blocked with existing ID, admin verify → assign (KMC / Roads & Bridges) → in progress → awaiting confirmation → citizen confirm → resolved, citizen dispute → reopened (resolved_at cleared), repair task create → contractor link/accept/start/before+after photos → completion → comparison review, notifications mark-all-read, profile update, private complaint hidden from an unassigned contractor (404) and visible to staff. DB returned to 0 users / 0 reports afterwards. |
 
 ## Manual test script (after sign-in)
 
@@ -56,10 +57,17 @@ pnpm build         # next build (type checking enabled)
 11. **Transparency** — `/transparency` reflects live counts; no private data appears.
 12. **Language** — switch EN/हिं in the header or sidebar; navigation/status labels change and persist via the `ip_lang` cookie.
 
+## Verified in the authenticated E2E pass (2026-12-31)
+
+- Sign-up trigger and role bootstrap (`super_admin` for the first account, `citizen` afterwards), email mirrored to `user_profiles`.
+- Complaint submission, AI screening status (`ai_status = failed` because the Vercel AI Gateway team has no credit; complaint still saved for manual review), perceptual hash, duplicate blocking, verified routing vs ownership queue.
+- Admin review/assignment lifecycle, citizen confirm and dispute, contractor repair workflow with before/after evidence and comparison review, notifications, profile update, private-complaint access control.
+- All temporary accounts, rows and uploaded files were removed after the run; production DB is back to 0 users / 0 reports with seed data intact.
+
 ## Not verified here
 
-- Authenticated browser flows (sign up → submit complaint → review → assign → repair → confirm). The Supabase project has **0 users and 0 complaints**; creating a test account would make the first sign-up the production `super_admin`, so these flows were verified by code review + unit tests only. Run the manual script above with a real account.
 - Android build/run (no JDK/Android SDK in this sandbox).
 - AI service runtime with real weights (none trained; Python syntax only checked by construction).
+- AI Gateway vision fallback (team has no gateway credit; needs billing enabled or `AI_SERVICE_URL`).
 - Email/SMS/push delivery (no provider connected, no Resend/Twilio/FCM keys).
 - Cron route executed end-to-end (needs `CRON_SECRET` set in the Vercel project).

@@ -397,7 +397,7 @@ export async function createReportAction(_prev: FormState, formData: FormData): 
     await admin.from('image_verification_results').insert({
       evidence_id: evidenceId,
       report_id: reportId,
-      status: photo?.ran ? 'completed' : 'not_configured',
+      status: photo?.ran ? 'completed' : photo?.configured ? 'failed' : 'not_configured',
       provider: photo?.provider ?? null,
       model_version: photo?.modelVersion ?? null,
       duplicate_detected: assessment.duplicateDetected,
